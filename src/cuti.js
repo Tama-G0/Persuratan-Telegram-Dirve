@@ -174,7 +174,7 @@ function installCuti(Store) {
       const c = this.getCuti(id);
       if (!c) throw httpError(404, 'Pengajuan cuti tidak ditemukan');
       const own = String(c.pemohon).toLowerCase() === actor.username.toLowerCase();
-      const petugas = ['superadmin', 'admin', 'staf'].includes(actor.role);
+      const petugas = ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'].includes(actor.role);
       if (!petugas && !(own && c.status === 'menunggu atasan')) throw httpError(403, 'Pengajuan ini tidak bisa diubah lagi');
       Object.assign(c, validateCuti({ ...c, ...input }));
       if (input.catatan !== undefined) {

@@ -9,11 +9,17 @@
   const fmtSize = (b) => !b ? '-' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   const today = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', staf: 'Staf', pimpinan: 'Pimpinan', pegawai: 'Pegawai' };
-  const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1, pegawai: 0 };
-  const CAN = { tulis: ['superadmin', 'admin', 'staf'], disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'], kelola: ['superadmin', 'admin'], awasi: ['superadmin'], lihat: ['superadmin', 'admin', 'staf', 'pimpinan'], cutiPetugas: ['superadmin', 'admin', 'staf'], cutiPutus: ['superadmin', 'admin', 'pimpinan'] };
+  const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', admin_umum: 'Admin Umum', admin_prodi: 'Admin Prodi', admin_kerjasama: 'Admin Kerjasama', staf: 'Staf', pimpinan: 'Pimpinan', pegawai: 'Pegawai' };
+  const RANK = { superadmin: 3, admin: 2, admin_umum: 1, admin_prodi: 1, admin_kerjasama: 1, staf: 1, pimpinan: 1, pegawai: 0 };
+  const UNIT = ['admin_umum', 'admin_prodi', 'admin_kerjasama'];
+  const CAN = {
+    tulis: ['superadmin', 'admin', ...UNIT, 'staf'], disposisi: ['superadmin', 'admin', ...UNIT, 'staf', 'pimpinan'],
+    kelola: ['superadmin', 'admin'], awasi: ['superadmin'], lihat: ['superadmin', 'admin', ...UNIT, 'staf', 'pimpinan'],
+    cutiPetugas: ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'], cutiPutus: ['superadmin', 'admin', 'pimpinan'],
+  };
 
-  const state = { me: null, jenis: '', items: [], current: null, currentFile: null, editing: null, version: null, statsTimer: null, settings: {} };
+  const state = { me: null, jenis: '', ruang: '', items: [], current: null, currentFile: null, editing: null, version: null, statsTimer: null, settings: {} };
+  const isSuper = () => state.me && state.me.role === 'superadmin';
   const can = (perm) => state.me && CAN[perm].includes(state.me.role);
 
   async function api(path, opts = {}) {
@@ -36,8 +42,26 @@
   }
 
   // ---------- login ----------
+  async function loadLoginInfo() {
+    try {
+      const c = await (await fetch('/api/config')).json();
+      setInstansi($('#login-instansi'), c.namaInstansi);
+      $('#login-instansi').classList.toggle('hidden', !c.namaInstansi);
+    } catch { /* abaikan */ }
+  }
+  // Nama instansi bisa beberapa baris; ditampilkan rata tengah.
+  function setInstansi(el, nama) {
+    el.innerHTML = String(nama || '').split(/\r?\n/).map(esc).join('<br>');
+  }
+  function refreshLogos() {
+    const v = encodeURIComponent(state.settings.updatedAt || Date.now());
+    $$('img[src^="/api/logo"]').forEach((img) => { img.src = `/api/logo?v=${v}`; });
+  }
+
   function showLogin() {
     state.me = null;
+    closeMenu();
+    loadLoginInfo();
     $('#app-view').classList.add('hidden');
     $('#login-view').classList.remove('hidden');
     $$('dialog[open]').forEach((d) => d.close());
@@ -48,8 +72,11 @@
     $('#app-view').classList.remove('hidden');
     $('#user-name').textContent = user.nama || user.username;
     $('#user-role').textContent = ROLE_LABEL[user.role] || user.role;
-    $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : ''}`;
+    $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : user.role === 'admin_kerjasama' ? ' ks' : ''}`;
     $$('[data-perm]').forEach((el) => el.classList.toggle('hidden', !can(el.dataset.perm)));
+    $('#side-ruang').classList.toggle('hidden', !isSuper());
+    $('#side-surat-title').textContent = user.role === 'admin_kerjasama' ? 'Surat Kerjasama' : 'Surat';
+    state.ruang = '';
     $('#cuti-tab-all').closest('.tabs').classList.toggle('hidden', !seeAllCuti());
     cutiState.scope = seeAllCuti() ? 'semua' : 'saya';
     $$('#cuti-tabs .tab').forEach((x) => x.classList.toggle('active', x.dataset.scope === cutiState.scope));
@@ -74,16 +101,54 @@
   $('#logout-btn').addEventListener('click', async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); });
 
   async function loadSettings() {
+    const before = state.settings.updatedAt;
     state.settings = await api('/settings');
-    $('#brand-name').textContent = state.settings.namaInstansi || 'Sistem Persuratan';
-    document.title = state.settings.namaInstansi ? `Persuratan · ${state.settings.namaInstansi}` : 'Sistem Persuratan';
+    const nama = state.settings.namaInstansi || '';
+    $('#brand-name').textContent = nama.replace(/\s*\r?\n\s*/g, ' ') || 'Sistem Persuratan';
+    setInstansi($('#side-instansi'), nama || 'Sistem Persuratan');
+    document.title = nama ? `Persuratan · ${nama.replace(/\s*\r?\n\s*/g, ' ')}` : 'Sistem Persuratan';
+    if (before !== state.settings.updatedAt) refreshLogos();
   }
+
+  // ---------- menu samping ----------
+  const side = $('#side-menu');
+  function openMenu() {
+    side.classList.add('open'); side.setAttribute('aria-hidden', 'false');
+    $('#side-backdrop').classList.remove('hidden'); $('#menu-btn').setAttribute('aria-expanded', 'true');
+  }
+  function closeMenu() {
+    side.classList.remove('open'); side.setAttribute('aria-hidden', 'true');
+    $('#side-backdrop').classList.add('hidden'); $('#menu-btn').setAttribute('aria-expanded', 'false');
+  }
+  $('#menu-btn').addEventListener('click', () => (side.classList.contains('open') ? closeMenu() : openMenu()));
+  $('#side-backdrop').addEventListener('click', closeMenu);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && side.classList.contains('open')) closeMenu(); });
+  side.addEventListener('click', (e) => { if (e.target.closest('.side-item')) closeMenu(); });
+  function markMenu() {
+    $$('.side-item').forEach((b) => b.classList.remove('active'));
+    if (state.view === 'cuti') $('#nav-cuti').classList.add('active');
+    else {
+      const j = $(`.side-item[data-menu-jenis="${state.jenis}"]`); if (j) j.classList.add('active');
+      if (isSuper()) { const r = $(`.side-item[data-menu-ruang="${state.ruang}"]`); if (r) r.classList.add('active'); }
+    }
+    const ruangLabel = { umum: 'Ruang Umum', kerjasama: 'Ruang Kerjasama' }[state.ruang];
+    const jenisLabel = { masuk: 'Surat Masuk', keluar: 'Surat Keluar' }[state.jenis] || 'Semua Surat';
+    $('#view-title').textContent = state.view === 'cuti' ? 'Surat Cuti'
+      : `${state.me && state.me.role === 'admin_kerjasama' ? 'Kerjasama · ' : ''}${jenisLabel}${ruangLabel ? ` · ${ruangLabel}` : ''}`;
+  }
+  $$('[data-menu-jenis]').forEach((b) => b.addEventListener('click', () => {
+    setTab(b.dataset.menuJenis); showView('surat'); reload();
+  }));
+  $$('[data-menu-ruang]').forEach((b) => b.addEventListener('click', () => {
+    state.ruang = b.dataset.menuRuang; showView('surat'); reload(); loadStats().catch(() => {});
+  }));
 
   // ---------- daftar ----------
   function filterParams() {
     const p = new URLSearchParams();
     for (const [k, v] of new FormData($('#filter-form'))) if (v) p.set(k, v);
     if (state.jenis) p.set('jenis', state.jenis);
+    if (state.ruang && isSuper()) p.set('ruang', state.ruang);
     return p;
   }
 
@@ -98,7 +163,7 @@
   }
 
   async function loadStats() {
-    const s = await api('/stats');
+    const s = await api(`/stats${state.ruang && isSuper() ? `?ruang=${state.ruang}` : ''}`);
     $('#st-total').textContent = s.total;
     $('#st-masuk').textContent = s.masuk;
     $('#st-keluar').textContent = s.keluar;
@@ -134,7 +199,7 @@
   function renderTable() {
     $('#letters-body').innerHTML = state.items.map((l) => `
       <tr data-id="${esc(l.id)}">
-        <td><b>${esc(l.agenda)}</b>${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
+        <td><b>${esc(l.agenda)}</b>${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
         <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span></td>
         <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
         <td>${esc(l.pihak)}<div class="sub">${l.jenis === 'masuk' ? 'Pengirim' : 'Tujuan'}</div></td>
@@ -157,6 +222,7 @@
   function setTab(jenis) {
     $$('.tab').forEach((x) => x.classList.toggle('active', x.dataset.jenis === jenis));
     state.jenis = jenis;
+    markMenu();
   }
   $$('.tab').forEach((b) => b.addEventListener('click', () => { setTab(b.dataset.jenis); reload(); }));
   const reload = () => loadLetters().catch((e) => toast(e.message, true));
@@ -185,7 +251,7 @@
   async function updateAutoPreview() {
     if (!form.nomorOtomatis.checked) { $('#auto-preview').textContent = ''; return; }
     try {
-      const r = await api(`/nomor-baru?${new URLSearchParams({ tanggal: form.tanggal.value, kode: form.klasifikasi.value })}`);
+      const r = await api(`/nomor-baru?${new URLSearchParams({ tanggal: form.tanggal.value, kode: form.klasifikasi.value, ruang: form.ruang.value })}`);
       $('#auto-preview').textContent = `→ ${r.nomor}`;
     } catch { /* abaikan */ }
   }
@@ -202,6 +268,7 @@
   form.jenis.addEventListener('change', syncFormLabels);
   form.nomorOtomatis.addEventListener('change', syncFormLabels);
   form.tanggal.addEventListener('change', updateAutoPreview);
+  form.ruang.addEventListener('change', updateAutoPreview);
   form.klasifikasi.addEventListener('input', () => { clearTimeout(form._t); form._t = setTimeout(updateAutoPreview, 300); });
 
   function openForm(letter = null) {
@@ -212,6 +279,8 @@
     $('#file-wrap').classList.toggle('hidden', !!letter);
     $('#status-wrap').classList.toggle('hidden', !letter);
     form.berkas.required = !letter;
+    $('#ruang-wrap').classList.toggle('hidden', !isSuper());
+    form.ruang.value = letter ? letter.ruang || 'umum' : state.ruang || 'umum';
     if (letter) {
       for (const k of ['jenis', 'sifat', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'keterangan', 'tenggat', 'status']) form[k].value = letter[k] || '';
     } else {
@@ -232,11 +301,13 @@
     try {
       if (state.editing) {
         const fd = new FormData(form); fd.delete('berkas'); fd.delete('nomorOtomatis');
+        if (!isSuper()) fd.delete('ruang');
         const l = await api(`/letters/${encodeURIComponent(state.editing.id)}`, json('PUT', Object.fromEntries(fd)));
         toast('Perubahan disimpan');
         if ($('#detail-dialog').open) renderDetail(l);
       } else {
         const fd = new FormData(form);
+        if (!isSuper()) fd.delete('ruang');
         if (form.nomorOtomatis.checked) fd.set('nomor', '');
         const created = await api('/letters', { method: 'POST', body: fd });
         toast(`Tersimpan: agenda ${created.agenda}${form.nomorOtomatis.checked ? `, nomor ${created.nomor}` : ''}`);
@@ -271,6 +342,7 @@
       ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
       ...(l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
       ['Perihal', esc(l.perihal)], ['Klasifikasi', esc(l.klasifikasi || '-')], ['Sifat', esc(l.sifat)],
+      ...(isSuper() ? [['Ruang', l.ruang === 'kerjasama' ? '<span class="badge ks">Ruang Kerjasama</span>' : 'Ruang Umum']] : []),
       ['Status', statusCtl], ['Tenggat', `${esc(fmtDate(l.tenggat))}${dueLabel(l)}`],
       ['Keterangan', esc(l.keterangan || '-')],
     ];
@@ -470,7 +542,7 @@
 
   // ---------- pengaturan ----------
   const sdlg = $('#settings-dialog');
-  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'jatahCutiTahunan'];
+  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'disposisiJabatan', 'disposisiKota', 'disposisiNama', 'disposisiNip', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'jatahCutiTahunan'];
   const sform = $('#settings-form');
   function formatPreview() {
     const d = today().split('-');
@@ -486,6 +558,8 @@
     const s = state.settings;
     for (const k of SETTING_FIELDS) sform[k].value = s[k] ?? '';
     sform.pengingatAktif.checked = !!s.pengingatAktif;
+    logoBaru = undefined;
+    $('#logo-preview').src = `/api/logo?v=${encodeURIComponent(s.updatedAt || '')}`;
     $('#settings-error').textContent = '';
     formatPreview();
     sdlg.showModal();
@@ -495,12 +569,35 @@
     try {
       const body = Object.fromEntries(new FormData(sform));
       body.pengingatAktif = sform.pengingatAktif.checked;
+      if (logoBaru !== undefined) body.logo = logoBaru;
       await api('/settings', json('PUT', body));
       await loadSettings();
       sdlg.close();
       toast('Pengaturan disimpan');
     } catch (err) { $('#settings-error').textContent = err.message; }
   });
+
+  // Logo: diperkecil di perangkat (maks. 320 px) lalu disimpan sebagai data URL di indeks Telegram.
+  let logoBaru;
+  $('#logo-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error('Gambar tidak bisa dibaca'));
+        im.src = URL.createObjectURL(file);
+      });
+      const scale = Math.min(1, 320 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      logoBaru = c.toDataURL('image/png');
+      if (logoBaru.length > 550 * 1024) logoBaru = c.toDataURL('image/jpeg', 0.9);
+      $('#logo-preview').src = logoBaru;
+    } catch (err) { $('#settings-error').textContent = err.message; }
+  });
+  $('#logo-reset').addEventListener('click', () => { logoBaru = ''; $('#logo-preview').src = '/logo.png'; });
 
   // ---------- ganti password ----------
   $('#me-btn').addEventListener('click', () => { $('#password-form').reset(); $('#password-error').textContent = ''; $('#password-dialog').showModal(); });
@@ -517,6 +614,8 @@
   const rform = $('#report-form');
   $('#report-btn').addEventListener('click', () => {
     rform.jenis.value = state.jenis;
+    if (rform.ruang) rform.ruang.value = state.ruang;
+    $('#report-ruang-wrap').classList.toggle('hidden', !isSuper());
     $('#report-dialog').showModal();
   });
   $$('[data-range]').forEach((b) => b.addEventListener('click', () => {
@@ -547,8 +646,7 @@
     state.view = name;
     $('#letters-view').classList.toggle('hidden', name !== 'surat');
     $('#cuti-view').classList.toggle('hidden', name !== 'cuti');
-    $('#nav-surat').classList.toggle('active', name === 'surat');
-    $('#nav-cuti').classList.toggle('active', name === 'cuti');
+    markMenu();
     if (name === 'cuti') loadCuti().catch((e) => toast(e.message, true));
   }
   $('#nav-surat').addEventListener('click', () => showView('surat'));

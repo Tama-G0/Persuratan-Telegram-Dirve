@@ -14,8 +14,10 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 - **Laporan**: cetak **buku agenda** per periode (bulan ini, bulan lalu, tahun ini, atau rentang bebas), lalu simpan sebagai PDF. Ekspor CSV juga tersedia.
 - **Banyak pengguna & peran**:
   - *Super Admin*: pengontrol aplikasi. Akun pertama yang dibuat di Pengaturan Awal. Hanya Super Admin yang bisa menambah, mengubah, atau menghapus Admin, dan akunnya tidak bisa diganggu Admin lain. Harus selalu ada minimal satu Super Admin.
-  - *Admin*: kelola surat, pengguna Staf/Pimpinan, dan pengaturan.
-  - *Staf*: catat, ubah, hapus surat, dan disposisi.
+  - *Admin*: kelola surat ruang umum, pengguna (selain Admin/Super Admin), dan pengaturan.
+  - *Admin Umum* dan *Admin Prodi*: catat, ubah, hapus surat ruang umum, disposisi, dan petugas catatan cuti.
+  - *Admin Kerjasama*: punya **ruang surat Kerjasama** sendiri. Surat yang ia catat otomatis masuk ruang ini dengan nomor agenda sendiri (`KS-SM/0001/2026`, `KS-SK/0001/2026`) dan ia hanya melihat surat Kerjasama. Selain Super Admin, tidak ada peran lain yang bisa melihat, mencari, mengunduh, atau mencetak surat Kerjasama. Di Telegram, keterangan berkasnya dibuat minimal (hanya nomor agenda), dan bot pencarian serta pengingat tidak menampilkannya.
+  - *Staf*: catat, ubah, hapus surat ruang umum, dan disposisi.
   - *Pimpinan*: melihat, mengubah status, dan memberi disposisi.
 - **Log aktivitas** (khusus Super Admin): siapa login, menambah, mengubah, menghapus surat, mengelola pengguna, dan mengubah pengaturan, lengkap dengan waktu. Bisa difilter per pengguna dan diekspor ke CSV. Setiap surat juga menyimpan **riwayat**-nya sendiri.
 - **Formulir cuti pegawai** (menu 📝 Cuti), mengikuti format *Formulir Permintaan dan Pemberian Cuti*:
@@ -25,6 +27,9 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
   - **Cetak formulir** satu halaman A4 lengkap dengan tanda centang, siap ditandatangani. Kota, tujuan surat, dan nama/NIP atasan serta pejabat diatur di Pengaturan.
   - Peran **Pegawai**: hanya bisa mengajukan, melihat, mengubah, atau membatalkan cuti miliknya sendiri selama belum diproses. Pegawai tidak bisa melihat arsip surat.
 - **Bot pencarian di HP**: kirim `/cari undangan`, `/terbaru`, `/surat SM/0001/2026`, atau `/tenggat` ke bot di Telegram, lalu tekan tombol untuk menerima berkasnya. Hanya anggota channel penyimpanan yang bisa memakai bot, dan surat bersifat *rahasia* tidak ditampilkan.
+- **Menu samping**: ketuk ikon ✉ di kiri atas untuk membuka menu Surat (semua/masuk/keluar), Surat Cuti, Laporan, Pengguna, Pengaturan, Log Aktivitas, Ganti Password, dan Keluar. Super Admin juga bisa memilih ruang (Semua, Umum, Kerjasama).
+- **Logo & kop instansi**: logo tampil di halaman login, menu, kop buku agenda, dan lembar disposisi. Logo bawaan bisa diganti di Pengaturan. Nama instansi boleh dua baris dan selalu rata tengah.
+- **Lembar disposisi**: jabatan, nama, NIP pimpinan, dan kota tanda tangan diatur di Pengaturan.
 - Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 
 ## Cara kerja Telegram sebagai basis data
@@ -113,6 +118,7 @@ File `.env` sudah masuk `.gitignore`.
 
 - **Ukuran berkas maksimal 20 MB.** Bot API Telegram bisa mengunggah sampai 50 MB, tetapi hanya bisa *mengunduh* berkas sampai 20 MB, sehingga batas default dibuat 20 MB agar semua surat tetap bisa diunduh dari aplikasi.
 - Gunakan HTTPS (misalnya lewat reverse proxy) bila aplikasi diakses dari internet.
+- Pemisahan ruang Kerjasama berlaku di aplikasi. Berkasnya tetap tersimpan di channel Telegram yang sama, jadi siapa pun yang menjadi **anggota channel** itu di aplikasi Telegram masih bisa melihat berkasnya. Batasi anggota channel hanya untuk pengelola.
 
 ## Pengujian
 

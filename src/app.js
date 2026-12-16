@@ -6,21 +6,28 @@ const { createAuth } = require('./auth');
 const { serveStatic } = require('./static');
 const { renderAgenda, renderDisposisi, renderCuti } = require('./print');
 const { hariKerja } = require('./cuti');
+const { ruangAkses, RUANG } = require('./store');
+const path = require('path');
+const fsSync = require('fs');
 
 const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|heic|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar)$/i;
 const PREVIEW_MIME = /^(application\/pdf|image\/(png|jpeg|webp))$/;
 
 // Hak akses per peran.
+// Admin Kerjasama hanya bisa melihat ruang surat Kerjasama; ruang itu tidak terlihat
+// oleh peran lain kecuali Super Admin.
+const ADMIN_UNIT = ['admin_umum', 'admin_prodi', 'admin_kerjasama'];
 const CAN = {
-  lihat: ['superadmin', 'admin', 'staf', 'pimpinan'],
-  tulis: ['superadmin', 'admin', 'staf'], // tambah/ubah/hapus surat & lampiran
-  disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'],
+  lihat: ['superadmin', 'admin', ...ADMIN_UNIT, 'staf', 'pimpinan'],
+  tulis: ['superadmin', 'admin', ...ADMIN_UNIT, 'staf'], // tambah/ubah/hapus surat & lampiran
+  disposisi: ['superadmin', 'admin', ...ADMIN_UNIT, 'staf', 'pimpinan'],
   kelola: ['superadmin', 'admin'], // pengguna & pengaturan
   awasi: ['superadmin'], // log aktivitas
-  cuti: ['superadmin', 'admin', 'staf', 'pimpinan', 'pegawai'], // mengajukan cuti
-  cutiPetugas: ['superadmin', 'admin', 'staf'], // kepegawaian: lihat semua, isi catatan cuti
+  cuti: ['superadmin', 'admin', ...ADMIN_UNIT, 'staf', 'pimpinan', 'pegawai'], // mengajukan cuti
+  cutiPetugas: ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'], // kepegawaian: lihat semua, isi catatan cuti
   cutiPutus: ['superadmin', 'admin', 'pimpinan'], // pertimbangan atasan & keputusan pejabat
 };
+const LOGO_BAWAAN = path.join(__dirname, '..', 'public', 'logo.png');
 
 function createApp({ store, config }) {
   const app = express();
@@ -54,6 +61,18 @@ function createApp({ store, config }) {
     next();
   };
   const who = (req) => req.user.username;
+  // Ruang surat yang terlihat pengguna: 'umum', 'kerjasama', atau null (semua, Super Admin).
+  const scopeOf = (req) => {
+    const r = ruangAkses(req.user.role);
+    if (r) return r;
+    return RUANG.includes(req.query.ruang) ? req.query.ruang : null;
+  };
+  const canSeeLetter = (user, l) => { const r = ruangAkses(user.role); return !r || l.ruang === r; };
+  const letterFor = (req) => {
+    const l = store.get(req.params.id);
+    if (!l || !canSeeLetter(req.user, l)) { const e = new Error('Surat tidak ditemukan'); e.status = 404; throw e; }
+    return l;
+  };
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -62,13 +81,21 @@ function createApp({ store, config }) {
     res.setHeader('Referrer-Policy', 'same-origin');
     next();
   });
-  app.use(express.json({ limit: '100kb' }));
+  app.use(express.json({ limit: '700kb' }));
   app.use(serveStatic());
 
   const api = express.Router();
   api.post('/login', auth.login);
   api.post('/logout', auth.logout);
-  api.get('/config', (req, res) => res.json({ maxFileMb: config.maxFileMb }));
+  api.get('/config', (req, res) => res.json({ maxFileMb: config.maxFileMb, namaInstansi: store.settings.namaInstansi || '' }));
+  // Logo instansi (bisa diganti di Pengaturan); dipakai juga di halaman login.
+  api.get('/logo', (req, res) => {
+    const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(store.settings.logo || '');
+    res.setHeader('Cache-Control', 'no-cache');
+    if (m) return res.type(m[1]).send(Buffer.from(m[2], 'base64'));
+    if (fsSync.existsSync(LOGO_BAWAAN)) return res.type('png').send(fsSync.readFileSync(LOGO_BAWAAN));
+    res.redirect('/logo.png');
+  });
 
   api.use(auth.require);
 
@@ -131,18 +158,18 @@ function createApp({ store, config }) {
   // Statistik juga dipakai antarmuka untuk mendeteksi perubahan dari perangkat lain.
   api.get('/stats', async (req, res) => {
     await store.refresh().catch(() => {});
-    res.json(store.stats());
+    res.json(store.stats(scopeOf(req)));
   });
 
-  const filtersOf = (q) => {
-    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat } = q;
-    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat };
+  const filtersOf = (req) => {
+    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat } = req.query;
+    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, ruang: scopeOf(req) };
   };
 
-  api.get('/letters', (req, res) => res.json({ items: store.list(filtersOf(req.query)) }));
+  api.get('/letters', (req, res) => res.json({ items: store.list(filtersOf(req)) }));
 
   api.get('/letters/export.csv', (req, res) => {
-    const items = store.list(filtersOf(req.query));
+    const items = store.list(filtersOf(req));
     const cols = ['agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
     const esc = (v) => {
       let s = String(v ?? '');
@@ -157,41 +184,46 @@ function createApp({ store, config }) {
   });
 
   api.get('/nomor-baru', allow('tulis'), (req, res) => {
-    res.json({ nomor: store.previewNomor({ tanggal: req.query.tanggal, kode: req.query.kode }) });
+    res.json({ nomor: store.previewNomor({ tanggal: req.query.tanggal, kode: req.query.kode, ruang: ruangAkses(req.user.role) || (req.query.ruang === 'kerjasama' ? 'kerjasama' : 'umum') }) });
   });
 
-  api.get('/letters/:id', (req, res) => {
-    const l = store.get(req.params.id);
-    if (!l) return res.status(404).json({ error: 'Surat tidak ditemukan' });
-    res.json(l);
-  });
+  api.get('/letters/:id', (req, res) => res.json(letterFor(req)));
 
   api.post('/letters', allow('tulis'), upload.array('berkas', 10), async (req, res) => {
-    res.status(201).json(await store.create(req.body, req.files, who(req)));
+    const body = req.body || {};
+    const ruang = ruangAkses(req.user.role) || (body.ruang === 'kerjasama' ? 'kerjasama' : 'umum');
+    res.status(201).json(await store.create(body, req.files, who(req), { ruang }));
   });
 
   api.put('/letters/:id', async (req, res) => {
-    const body = req.body || {};
+    letterFor(req);
+    const { ruang, ...body } = req.body || {};
     // Pimpinan hanya boleh mengubah status surat.
     if (!CAN.tulis.includes(req.user.role)) {
       if (Object.keys(body).some((k) => k !== 'status')) return res.status(403).json({ error: 'Anda hanya bisa mengubah status surat' });
     }
-    res.json(await store.update(req.params.id, body, who(req)));
+    // Hanya Super Admin yang bisa memindahkan surat antar-ruang.
+    const opts = req.user.role === 'superadmin' && RUANG.includes(ruang) ? { ruang } : {};
+    res.json(await store.update(req.params.id, body, who(req), opts));
   });
 
   api.delete('/letters/:id', allow('tulis'), async (req, res) => {
+    letterFor(req);
     const { warning } = await store.remove(req.params.id, who(req));
     res.json({ ok: true, warning });
   });
 
   // Lampiran
   api.post('/letters/:id/files', allow('tulis'), upload.array('berkas', 10), async (req, res) => {
+    letterFor(req);
     res.json(await store.addFiles(req.params.id, req.files, who(req)));
   });
   api.delete('/letters/:id/files/:fid', allow('tulis'), async (req, res) => {
+    letterFor(req);
     res.json(await store.removeFile(req.params.id, req.params.fid, who(req)));
   });
   const sendFile = async (req, res) => {
+    letterFor(req);
     const { file, res: tgRes } = await store.openFile(req.params.id, req.params.fid);
     const name = file.name || 'surat';
     const inline = req.query.inline === '1' && PREVIEW_MIME.test(file.mime || '');
@@ -207,9 +239,11 @@ function createApp({ store, config }) {
 
   // Disposisi
   api.post('/letters/:id/disposisi', allow('disposisi'), async (req, res) => {
+    letterFor(req);
     res.status(201).json(await store.addDisposisi(req.params.id, req.body || {}, who(req)));
   });
   api.put('/letters/:id/disposisi/:did', allow('disposisi'), async (req, res) => {
+    letterFor(req);
     res.json(await store.updateDisposisi(req.params.id, req.params.did, req.body || {}, who(req)));
   });
 
@@ -262,12 +296,12 @@ function createApp({ store, config }) {
   });
   const lettersOnly = (req, res, next) => (CAN.lihat.includes(req.user.role) ? next() : res.status(403).type('text').send('Tidak ada akses'));
   app.get('/cetak/agenda', auth.require, lettersOnly, (req, res) => {
-    const f = filtersOf(req.query);
+    const f = filtersOf(req);
     res.type('html').send(renderAgenda({ items: store.list(f).reverse(), filters: f, settings: store.settings, user: req.user }));
   });
   app.get('/cetak/disposisi/:id', auth.require, lettersOnly, (req, res) => {
     const l = store.get(req.params.id);
-    if (!l) return res.status(404).type('text').send('Surat tidak ditemukan');
+    if (!l || !canSeeLetter(req.user, l)) return res.status(404).type('text').send('Surat tidak ditemukan');
     res.type('html').send(renderDisposisi({ letter: l, settings: store.settings, users: store.users }));
   });
 

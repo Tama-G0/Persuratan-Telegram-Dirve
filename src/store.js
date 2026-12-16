@@ -8,8 +8,11 @@ const INDEX_MARKER = '#INDEX_PERSURATAN';
 const JENIS = ['masuk', 'keluar'];
 const SIFAT = ['biasa', 'penting', 'segera', 'rahasia'];
 const STATUS = ['baru', 'diproses', 'selesai'];
-const ROLES = ['superadmin', 'admin', 'staf', 'pimpinan', 'pegawai'];
-const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1, pegawai: 0 };
+const ROLES = ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'admin_kerjasama', 'staf', 'pimpinan', 'pegawai'];
+const RANK = { superadmin: 3, admin: 2, admin_umum: 1, admin_prodi: 1, admin_kerjasama: 1, staf: 1, pimpinan: 1, pegawai: 0 };
+const RUANG = ['umum', 'kerjasama'];
+/** Ruang surat yang boleh diakses sebuah peran: null = semua (Super Admin). */
+const ruangAkses = (role) => (role === 'superadmin' ? null : role === 'admin_kerjasama' ? 'kerjasama' : 'umum');
 const { installCuti, normalizeCuti, CUTI_SETTINGS } = require('./cuti');
 const MAX_ACTIVITY = 2000;
 const MAX_FILES = 10;
@@ -22,8 +25,16 @@ const DEFAULT_SETTINGS = {
   pengingatAktif: true,
   pengingatJam: 7,
   ...CUTI_SETTINGS,
+  // Penanda tangan lembar disposisi
+  disposisiKota: '',
+  disposisiJabatan: 'Pimpinan',
+  disposisiNama: '',
+  disposisiNip: '',
+  logo: '', // data URL gambar; kosong = logo bawaan
   updatedAt: '',
 };
+const DISPOSISI_SETTINGS = ['disposisiKota', 'disposisiJabatan', 'disposisiNama', 'disposisiNip'];
+const MAX_LOGO_CHARS = 600 * 1024;
 
 const now = () => new Date().toISOString();
 const uid = () => crypto.randomBytes(6).toString('hex');
@@ -48,6 +59,7 @@ function normalizeLetter(l) {
   if (!Array.isArray(l.history)) l.history = [];
   if (!STATUS.includes(l.status)) l.status = 'baru';
   if (l.tenggat === undefined) l.tenggat = '';
+  if (!RUANG.includes(l.ruang)) l.ruang = 'umum';
   return l;
 }
 
@@ -464,6 +476,13 @@ class LetterStore {
           s[k] = n;
         } else s[k] = str(input[k], 200);
       }
+      for (const k of DISPOSISI_SETTINGS) if (input[k] !== undefined) s[k] = str(input[k], 200);
+      if (input.logo !== undefined) {
+        const logo = String(input.logo || '');
+        if (logo && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)) throw httpError(400, 'Logo harus berupa gambar PNG, JPG, atau WEBP');
+        if (logo.length > MAX_LOGO_CHARS) throw httpError(400, 'Ukuran logo terlalu besar (maks. ±400 KB)');
+        s.logo = logo;
+      }
       if (input.pengingatJam !== undefined) {
         const j = Number(input.pengingatJam);
         if (!(j >= 0 && j <= 23)) throw httpError(400, 'Jam pengingat 0–23');
@@ -490,24 +509,26 @@ class LetterStore {
     return out.replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '').replace(/--+/g, '-');
   }
 
-  previewNomor({ tanggal, kode }) {
+  previewNomor({ tanggal, kode, ruang }) {
     const year = (DATE_RE.test(tanggal || '') ? tanggal : localDate()).slice(0, 4);
-    return this.formatNomor((this.counters[`nomor-keluar-${year}`] || 0) + 1, { tanggal, kode });
+    return this.formatNomor((this.counters[nomorKey(year, ruang)] || 0) + 1, { tanggal, kode });
   }
 
   // ---------- operasi surat ----------
 
-  _nextAgenda(jenis, tanggal) {
+  _nextAgenda(jenis, tanggal, ruang = 'umum') {
     const year = String(tanggal).slice(0, 4);
-    const key = `${jenis}-${year}`;
+    const ks = ruang === 'kerjasama';
+    const key = `${ks ? 'ks-' : ''}${jenis}-${year}`;
     this.counters[key] = (this.counters[key] || 0) + 1;
-    return `${jenis === 'masuk' ? 'SM' : 'SK'}/${String(this.counters[key]).padStart(4, '0')}/${year}`;
+    return `${ks ? 'KS-' : ''}${jenis === 'masuk' ? 'SM' : 'SK'}/${String(this.counters[key]).padStart(4, '0')}/${year}`;
   }
 
   list(filters = {}) {
     const q = (filters.q || '').trim().toLowerCase();
     const today = localDate();
     let items = this.letters.filter((l) => {
+      if (filters.ruang && l.ruang !== filters.ruang) return false;
       if (filters.jenis && l.jenis !== filters.jenis) return false;
       if (filters.sifat && l.sifat !== filters.sifat) return false;
       if (filters.status === 'belum') { if (l.status === 'selesai') return false; } else if (filters.status && l.status !== filters.status) return false;
@@ -539,11 +560,12 @@ class LetterStore {
   }
 
   /** Surat (dan disposisi) yang belum selesai dengan tenggat dalam `days` hari ke depan atau sudah lewat. */
-  dueSoon(days = 1) {
+  dueSoon(days = 1, ruang = null) {
     const limit = addDays(localDate(), days);
     const out = [];
     for (const l of this.letters) {
       if (l.status === 'selesai') continue;
+      if (ruang && l.ruang !== ruang) continue;
       if (l.tenggat && l.tenggat <= limit) out.push({ letter: l, tenggat: l.tenggat, jenis: 'surat' });
       for (const d of l.disposisi) {
         if (d.status !== 'selesai' && d.batas && d.batas <= limit) out.push({ letter: l, tenggat: d.batas, jenis: 'disposisi', disposisi: d });
@@ -552,11 +574,12 @@ class LetterStore {
     return out.sort((a, b) => a.tenggat.localeCompare(b.tenggat));
   }
 
-  stats() {
+  stats(ruang = null) {
     const year = String(new Date().getFullYear());
-    const s = { total: this.letters.length, masuk: 0, keluar: 0, tahunIni: 0, belumSelesai: 0, tenggatDekat: 0, totalBytes: 0 };
+    const letters = ruang ? this.letters.filter((l) => l.ruang === ruang) : this.letters;
+    const s = { total: letters.length, masuk: 0, keluar: 0, tahunIni: 0, belumSelesai: 0, tenggatDekat: 0, totalBytes: 0 };
     const limit = addDays(localDate(), 3);
-    for (const l of this.letters) {
+    for (const l of letters) {
       s[l.jenis] = (s[l.jenis] || 0) + 1;
       if ((l.tanggal || '').startsWith(year)) s.tahunIni++;
       if (l.status !== 'selesai') s.belumSelesai++;
@@ -590,8 +613,9 @@ class LetterStore {
     };
   }
 
-  async create(input, files, user) {
+  async create(input, files, user, { ruang = 'umum' } = {}) {
     const meta = validate(input);
+    if (!RUANG.includes(ruang)) throw httpError(400, 'Ruang surat tidak valid');
     files = (Array.isArray(files) ? files : [files]).filter(Boolean);
     if (!files.length) throw httpError(400, 'Berkas surat wajib diunggah');
     if (files.length > MAX_FILES) throw httpError(400, `Maksimal ${MAX_FILES} berkas per surat`);
@@ -601,6 +625,7 @@ class LetterStore {
       id: crypto.randomUUID(),
       agenda: '(baru)',
       ...meta,
+      ruang,
       nomor: meta.nomor || '(otomatis)',
       files: [],
       createdAt: now(),
@@ -610,9 +635,9 @@ class LetterStore {
     for (const f of files) letter.files.push(await this._upload(letter, f, user));
     // Nomor agenda (dan nomor surat otomatis) diambil setelah data terbaru dari perangkat lain digabung.
     await this.mutate(() => {
-      letter.agenda = this._nextAgenda(meta.jenis, meta.tanggal);
+      letter.agenda = this._nextAgenda(meta.jenis, meta.tanggal, ruang);
       if (autoNomor) {
-        const key = `nomor-keluar-${meta.tanggal.slice(0, 4)}`;
+        const key = nomorKey(meta.tanggal.slice(0, 4), ruang);
         this.counters[key] = (this.counters[key] || 0) + 1;
         letter.nomor = this.formatNomor(this.counters[key], { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
       }
@@ -625,12 +650,16 @@ class LetterStore {
     return letter;
   }
 
-  async update(id, input, user) {
+  async update(id, input, user, { ruang } = {}) {
     const letter = await this.mutate(() => {
       const l = this.get(id);
       if (!l) throw httpError(404, 'Surat tidak ditemukan');
       const before = { ...l };
       const meta = validate({ ...l, ...input });
+      if (ruang !== undefined) {
+        if (!RUANG.includes(ruang)) throw httpError(400, 'Ruang surat tidak valid');
+        meta.ruang = ruang;
+      }
       if (!meta.nomor) throw httpError(400, 'Nomor surat wajib diisi');
       if (input.status !== undefined) {
         if (!STATUS.includes(input.status)) throw httpError(400, 'Status tidak valid');
@@ -775,7 +804,7 @@ class LetterStore {
     return this.mutate(() => {
       if (!this.settings.pengingatAktif) return null;
       if (this.meta.pengingatTerakhir === date) return null;
-      const items = this.dueSoon(1);
+      const items = this.dueSoon(1, 'umum');
       this.meta.pengingatTerakhir = date;
       return items;
     });
@@ -846,7 +875,13 @@ function validateDisposisi(input) {
   return d;
 }
 
+function nomorKey(year, ruang) {
+  return `nomor-keluar-${ruang === 'kerjasama' ? 'ks-' : ''}${year}`;
+}
+
 function caption(l) {
+  // Surat Kerjasama: keterangan di Telegram dibuat seminimal mungkin.
+  if (l.ruang === 'kerjasama') return `#KERJASAMA #SURAT_${l.jenis.toUpperCase()}\nAgenda: ${l.agenda}\nID: ${l.id}`;
   const lines = [
     `#SURAT_${l.jenis.toUpperCase()} #${l.sifat}`,
     `Agenda: ${l.agenda}`,
@@ -866,5 +901,5 @@ installCuti(LetterStore);
 
 module.exports = {
   LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,
-  INDEX_FILENAME, ROLES, RANK, STATUS, httpError,
+  INDEX_FILENAME, ROLES, RANK, RUANG, ruangAkses, STATUS, httpError,
 };

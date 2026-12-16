@@ -5,7 +5,7 @@
  *   /terbaru       10 surat terakhir
  *   /surat <agenda> detail & berkas, mis. /surat SM/0001/2026
  *   /tenggat       surat yang tenggatnya dekat
- * Hanya anggota channel/grup penyimpanan yang bisa memakai bot. Surat bersifat rahasia tidak ditampilkan.
+ * Hanya anggota channel/grup penyimpanan yang bisa memakai bot. Surat bersifat rahasia dan surat Kerjasama tidak ditampilkan.
  */
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const tgl = (d) => { if (!d) return '-'; const [y, m, dd] = d.split('-'); return `${Number(dd)} ${BULAN[Number(m) - 1]} ${y}`; };
@@ -43,7 +43,9 @@ function createBot({ store, telegram, chatId, logger = console }) {
     return ok;
   }
 
-  const visible = (items) => items.filter((l) => l.sifat !== 'rahasia');
+  // Surat rahasia dan surat ruang Kerjasama tidak ditampilkan lewat bot.
+  const hidden = (l) => !l || l.sifat === 'rahasia' || l.ruang === 'kerjasama';
+  const visible = (items) => items.filter((l) => !hidden(l));
 
   function line(l) {
     const icon = l.jenis === 'masuk' ? '📥' : '📤';
@@ -87,7 +89,7 @@ function createBot({ store, telegram, chatId, logger = console }) {
       if (!(await isMember(q.from.id))) return telegram.answerCallbackQuery(q.id, 'Akses ditolak');
       const id = String(q.data || '').replace(/^f:/, '');
       const l = store.get(id);
-      if (!l || l.sifat === 'rahasia') return telegram.answerCallbackQuery(q.id, 'Surat tidak ditemukan');
+      if (hidden(l)) return telegram.answerCallbackQuery(q.id, 'Surat tidak ditemukan');
       await telegram.answerCallbackQuery(q.id, 'Mengirim berkas…');
       return sendFiles(q.message.chat.id, l);
     }
@@ -119,7 +121,7 @@ function createBot({ store, telegram, chatId, logger = console }) {
       }
       case '/surat': {
         const l = store.findByAgenda(arg);
-        if (!l || l.sifat === 'rahasia') return telegram.sendMessage(chat, 'Surat dengan nomor agenda itu tidak ditemukan.');
+        if (hidden(l)) return telegram.sendMessage(chat, 'Surat dengan nomor agenda itu tidak ditemukan.');
         return sendDetail(chat, l);
       }
       default:

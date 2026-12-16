@@ -337,3 +337,74 @@ test('pengingat tenggat hanya dikirim sekali per hari', async () => {
   assert.match(formatReminder(items), /Pengingat tenggat/);
   assert.strictEqual(await store.claimReminder('2099-01-01'), null);
 });
+
+test('ruang Kerjasama: hanya Admin Kerjasama dan Super Admin yang bisa melihat', async () => {
+  for (const [username, role] of [['ks1', 'admin_kerjasama'], ['umum1', 'admin_umum'], ['prodi1', 'admin_prodi']]) {
+    const r = await req('/api/users', jsonReq('POST', { username, nama: username, role, password: 'rahasia123' }));
+    assert.strictEqual(r.status, 201, await r.clone().text());
+    assert.strictEqual((await login(username, 'rahasia123')).status, 200);
+  }
+  // Admin Kerjasama menambah surat: otomatis masuk ruang Kerjasama dengan nomor agenda sendiri.
+  let r = await req('/api/letters', { method: 'POST', body: letterForm({ nomor: 'MOU-1', perihal: 'Nota kesepahaman industri', ruang: 'umum' }) }, 'ks1');
+  assert.strictEqual(r.status, 201, await r.clone().text());
+  const ks = await r.json();
+  assert.strictEqual(ks.ruang, 'kerjasama');
+  assert.match(ks.agenda, /^KS-SM\/0001\//);
+  // Keterangan di Telegram minimal (tanpa perihal).
+  const msg = [...tg.state.messages.values()].find((m) => m.caption && m.caption.includes(ks.id));
+  assert.ok(msg && /#KERJASAMA/.test(msg.caption) && !/kesepahaman/.test(msg.caption));
+
+  // Admin Kerjasama hanya melihat ruangnya.
+  let items = (await (await req('/api/letters', {}, 'ks1')).json()).items;
+  assert.ok(items.length === 1 && items[0].id === ks.id);
+  assert.strictEqual((await (await req('/api/stats', {}, 'ks1')).json()).total, 1);
+
+  // Peran lain (termasuk Admin biasa) tidak bisa melihat surat Kerjasama sama sekali.
+  for (const u of ['umum1', 'prodi1', 'budi']) {
+    if (!cookies[u]) continue;
+    items = (await (await req('/api/letters?q=kesepahaman', {}, u)).json()).items;
+    assert.strictEqual(items.length, 0, u);
+    assert.strictEqual((await req(`/api/letters/${ks.id}`, {}, u)).status, 404, u);
+    assert.strictEqual((await req(`/api/letters/${ks.id}/files/${ks.files[0].id}`, {}, u)).status, 404, u);
+    assert.strictEqual((await req(`/cetak/disposisi/${ks.id}`, {}, u)).status, 404, u);
+    assert.strictEqual((await req(`/api/letters/${ks.id}`, jsonReq('PUT', { status: 'selesai' }), u)).status, 404, u);
+  }
+  const umumList = (await (await req('/api/letters', {}, 'umum1')).json()).items;
+  assert.ok(umumList.length > 0 && umumList.every((l) => l.ruang === 'umum'));
+  // Admin Kerjasama tidak bisa membuka surat ruang umum.
+  assert.strictEqual((await req(`/api/letters/${umumList[0].id}`, {}, 'ks1')).status, 404);
+
+  // Super Admin melihat semua, bisa memfilter per ruang, dan memindahkan ruang.
+  items = (await (await req('/api/letters?ruang=kerjasama')).json()).items;
+  assert.deepStrictEqual(items.map((l) => l.id), [ks.id]);
+  assert.ok((await (await req('/api/letters')).json()).items.some((l) => l.id === ks.id));
+  r = await req(`/api/letters/${ks.id}`, jsonReq('PUT', { ruang: 'umum' }));
+  assert.strictEqual((await r.json()).ruang, 'umum');
+  r = await req(`/api/letters/${ks.id}`, jsonReq('PUT', { ruang: 'kerjasama' }));
+  assert.strictEqual((await r.json()).ruang, 'kerjasama');
+  // Admin Kerjasama tidak bisa memindahkan ruang.
+  r = await req(`/api/letters/${ks.id}`, jsonReq('PUT', { ruang: 'umum', perihal: 'Nota kesepahaman industri' }), 'ks1');
+  assert.strictEqual((await r.json()).ruang, 'kerjasama');
+  // Bot & pengingat tidak menampilkan surat Kerjasama.
+  assert.ok(!store.dueSoon(400, 'umum').some((x) => x.letter.id === ks.id));
+});
+
+test('pengaturan disposisi & logo: nama pimpinan dan logo tampil di cetakan', async () => {
+  const png = `data:image/png;base64,${fs.readFileSync(path.join(__dirname, '..', 'public', 'logo.png')).toString('base64')}`;
+  let r = await req('/api/settings', jsonReq('PUT', { namaInstansi: 'PSDKU Contoh\nDi Kabupaten Contoh', disposisiJabatan: 'Koordinator', disposisiNama: 'Nama Pimpinan', disposisiNip: '19800101', logo: png }));
+  assert.strictEqual(r.status, 200, await r.clone().text());
+  assert.strictEqual((await req('/api/settings', jsonReq('PUT', { logo: 'data:text/html;base64,AAAA' }))).status, 400);
+  r = await req('/api/logo', {}, null);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.headers.get('content-type'), 'image/png');
+  const c = await (await req('/api/config', {}, null)).json();
+  assert.match(c.namaInstansi, /PSDKU Contoh/);
+  const l = (await (await req('/api/letters')).json()).items.find((x) => x.ruang === 'umum');
+  const html = await (await req(`/cetak/disposisi/${l.id}`)).text();
+  assert.match(html, /src="\/api\/logo"/);
+  assert.match(html, /PSDKU Contoh<br>Di Kabupaten Contoh/);
+  assert.match(html, /Koordinator,/);
+  assert.match(html, /Nama Pimpinan/);
+  assert.match(html, /NIP 19800101/);
+  await req('/api/settings', jsonReq('PUT', { logo: '' }));
+});
