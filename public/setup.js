@@ -43,7 +43,7 @@
     $('#existing-step').classList.toggle('hidden', !has);
     form.adminPassword.required = !has;
     form.adminUsername.required = !has;
-    if (has) $('#existing-msg').innerHTML = `Channel ini sudah berisi <b>${ex.letters} surat</b> dari perangkat lain. Setelah disimpan, login dengan akun <b>${esc(ex.account)}</b> yang sudah ada.`;
+    if (has) $('#existing-msg').innerHTML = `Channel ini sudah berisi <b>${ex.letters} surat</b> dan <b>${esc(ex.account)}</b> dari perangkat lain. Setelah disimpan, login dengan akun Anda yang sudah ada.`;
   }
   let checkTimer;
   form.chatId.addEventListener('input', () => {

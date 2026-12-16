@@ -48,9 +48,11 @@ async function checkTelegram({ botToken, chatId, apiBase }) {
   try {
     const remote = await readRemoteIndex(tg, chatId);
     if (remote) {
+      const users = Object.values(remote.data.users || {}).filter((u) => !u.deletedAt);
+      const legacy = remote.data.account ? remote.data.account.username : null;
       existing = {
         letters: (remote.data.letters || []).length,
-        account: remote.data.account ? remote.data.account.username : null,
+        account: users.length ? `${users.length} pengguna` : legacy,
       };
     }
   } catch { /* abaikan: dianggap channel baru */ }

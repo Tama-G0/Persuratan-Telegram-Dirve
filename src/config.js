@@ -55,6 +55,7 @@ function loadConfig(env = process.env) {
     maxFileMb: Number(env.MAX_FILE_MB) || 20,
     dataDir,
     indexSyncDelayMs: env.INDEX_SYNC_DELAY_MS !== undefined ? Number(env.INDEX_SYNC_DELAY_MS) : 3000,
+    botEnabled: (env.BOT_ENABLED || (file.botEnabled === false ? '0' : '1')) !== '0',
     openBrowser: env.OPEN_BROWSER ? env.OPEN_BROWSER === '1' : isSea,
     isSea,
   };

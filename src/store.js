@@ -7,13 +7,52 @@ const INDEX_FILENAME = 'persuratan-index.json';
 const INDEX_MARKER = '#INDEX_PERSURATAN';
 const JENIS = ['masuk', 'keluar'];
 const SIFAT = ['biasa', 'penting', 'segera', 'rahasia'];
+const STATUS = ['baru', 'diproses', 'selesai'];
+const ROLES = ['admin', 'staf', 'pimpinan'];
+const MAX_FILES = 10;
+const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+
+const DEFAULT_SETTINGS = {
+  namaInstansi: '',
+  kodeInstansi: '',
+  formatNomor: '{no}/{kode}/{instansi}/{bulan}/{tahun}',
+  pengingatAktif: true,
+  pengingatJam: 7,
+  updatedAt: '',
+};
+
+const now = () => new Date().toISOString();
+const uid = () => crypto.randomBytes(6).toString('hex');
+
+/** Tanggal lokal (zona waktu komputer) format YYYY-MM-DD. */
+function localDate(d = new Date()) {
+  const t = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return t.toISOString().slice(0, 10);
+}
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: crypto.scryptSync(String(password), salt, 32).toString('hex') };
+}
+
+/** Menyesuaikan data surat lama (satu berkas) ke format baru (banyak lampiran). */
+function normalizeLetter(l) {
+  if (!Array.isArray(l.files)) {
+    l.files = l.file ? [{ id: 'f1', ...l.file }] : [];
+  }
+  delete l.file;
+  if (!Array.isArray(l.disposisi)) l.disposisi = [];
+  if (!Array.isArray(l.history)) l.history = [];
+  if (!STATUS.includes(l.status)) l.status = 'baru';
+  if (l.tenggat === undefined) l.tenggat = '';
+  return l;
+}
 
 /**
  * Penyimpanan surat dengan Telegram sebagai basis data:
  *  - Setiap berkas surat dikirim sebagai dokumen ke channel/grup privat.
- *  - Metadata seluruh surat disimpan sebagai berkas JSON (indeks) yang juga
- *    dikirim ke channel dan disematkan (pin), sehingga data bisa dipulihkan
- *    dari Telegram kapan saja, bahkan di server baru.
+ *  - Metadata seluruh surat, pengguna, dan pengaturan disimpan sebagai berkas
+ *    JSON (indeks) yang dikirim ke channel dan disematkan (pin), sehingga data
+ *    bisa dipulihkan dari Telegram kapan saja dan dipakai dari banyak perangkat.
  *  - Salinan indeks juga disimpan di disk lokal sebagai cache.
  */
 class LetterStore {
@@ -26,8 +65,10 @@ class LetterStore {
     this.log = logger;
     this.letters = [];
     this.deleted = {}; // { id: waktu dihapus }
-    this.counters = {}; // { "masuk-2026": 12 }
-    this.account = null; // { username, salt, hash, updatedAt }
+    this.counters = {}; // { "masuk-2026": 12, "nomor-keluar-2026": 3 }
+    this.users = {}; // { username_kecil: { username, nama, role, salt, hash, updatedAt, deletedAt } }
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.meta = {}; // { pengingatTerakhir: 'YYYY-MM-DD' }
     this.refreshMinMs = refreshMinMs;
     this._lastRefresh = 0;
     this._refreshing = null;
@@ -55,58 +96,84 @@ class LetterStore {
     } catch (err) {
       this.log.warn(`[store] Gagal membaca indeks dari Telegram: ${err.message}`);
     }
-    this.log.info(`[store] Indeks dimuat: ${this.letters.length} surat`);
+    this.log.info(`[store] Indeks dimuat: ${this.letters.length} surat, ${this.activeUsers().length} pengguna`);
   }
 
-  _apply(data) {
-    this.letters = Array.isArray(data.letters) ? data.letters : [];
-    this.deleted = data.deleted || {};
-    this.counters = data.counters || {};
-    this.account = data.account || null;
+  static normalize(data) {
+    const d = { ...data };
+    d.letters = (Array.isArray(d.letters) ? d.letters : []).map((l) => normalizeLetter({ ...l }));
+    d.users = { ...(d.users || {}) };
+    if (d.account && !Object.keys(d.users).length) {
+      // Migrasi dari versi dengan satu akun.
+      const a = d.account;
+      d.users[a.username.toLowerCase()] = { username: a.username, nama: a.username, role: 'admin', salt: a.salt, hash: a.hash, updatedAt: a.updatedAt || '' };
+    }
+    delete d.account;
+    d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
+    d.meta = d.meta || {};
+    d.deleted = d.deleted || {};
+    d.counters = d.counters || {};
+    return d;
+  }
+
+  _apply(raw) {
+    const data = LetterStore.normalize(raw);
+    this.letters = data.letters;
+    this.deleted = data.deleted;
+    this.counters = data.counters;
+    this.users = data.users;
+    this.settings = data.settings;
+    this.meta = data.meta;
     this.updatedAt = data.updatedAt || null;
   }
 
   _serialize() {
     return {
       app: 'persuratan-telegram-drive',
-      version: 2,
+      version: 3,
       updatedAt: this.updatedAt,
       counters: this.counters,
-      account: this.account,
+      users: this.users,
+      settings: this.settings,
+      meta: this.meta,
       deleted: this.deleted,
       letters: this.letters,
     };
   }
 
   _fingerprint(data) {
-    const d = data || this._serialize();
-    return JSON.stringify([d.letters || [], d.deleted || {}, d.counters || {}, d.account || null]);
+    const d = data ? LetterStore.normalize(data) : this._serialize();
+    return JSON.stringify([d.letters, d.deleted, d.counters, d.users, d.settings, d.meta]);
   }
 
   /**
    * Menggabungkan indeks dari perangkat lain ke data lokal.
-   * Per surat dipakai versi dengan updatedAt terbaru; surat yang dihapus dicatat
-   * sebagai "deleted" supaya tidak muncul kembali.
+   * Per surat / pengguna dipakai versi dengan updatedAt terbaru; surat yang dihapus
+   * dicatat sebagai "deleted" supaya tidak muncul kembali.
    */
-  _merge(remote) {
-    const deleted = { ...(remote.deleted || {}) };
+  _merge(raw) {
+    const remote = LetterStore.normalize(raw);
+    const deleted = { ...remote.deleted };
     for (const [id, at] of Object.entries(this.deleted)) if (!deleted[id] || deleted[id] < at) deleted[id] = at;
+    const newer = (a, b) => (!b || (a.updatedAt || '') > (b.updatedAt || '') ? a : b);
     const byId = new Map();
-    for (const l of [...(remote.letters || []), ...this.letters]) {
-      const cur = byId.get(l.id);
-      if (!cur || (l.updatedAt || '') > (cur.updatedAt || '')) byId.set(l.id, l);
-    }
-    const letters = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
-    const counters = { ...(remote.counters || {}) };
+    for (const l of [...remote.letters, ...this.letters]) byId.set(l.id, newer(l, byId.get(l.id)));
+    const counters = { ...remote.counters };
     for (const [k, v] of Object.entries(this.counters)) counters[k] = Math.max(counters[k] || 0, v);
-    const accounts = [remote.account, this.account].filter(Boolean)
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-    this.letters = letters;
+    const users = { ...remote.users };
+    for (const [k, u] of Object.entries(this.users)) users[k] = newer(u, users[k]);
+    const meta = { ...remote.meta };
+    for (const [k, v] of Object.entries(this.meta)) if (!meta[k] || String(v) > String(meta[k])) meta[k] = v;
+
+    this.letters = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
     this.deleted = deleted;
     this.counters = counters;
-    this.account = accounts[0] || null;
+    this.users = users;
+    this.settings = (remote.settings.updatedAt || '') > (this.settings.updatedAt || '') ? remote.settings : this.settings;
+    this.meta = meta;
     if ((remote.updatedAt || '') > (this.updatedAt || '')) this.updatedAt = remote.updatedAt;
   }
+
 
   /** Membaca indeks terbaru dari Telegram bila ada perubahan dari perangkat lain. */
   refresh({ force = false } = {}) {
@@ -117,7 +184,7 @@ class LetterStore {
         this._lastRefresh = Date.now();
         const remote = await readRemoteIndex(this.tg, this.chatId, this.indexMessageId);
         if (!remote) {
-          if (this.letters.length || this.account) { this._dirty = true; this.scheduleSync(0); }
+          if (this.letters.length || Object.keys(this.users).length) { this._dirty = true; this.scheduleSync(0); }
           return false;
         }
         if (remote.unchanged) return false;
@@ -145,11 +212,15 @@ class LetterStore {
     }
   }
 
-  async _writeLocal() {
-    const data = { ...this._serialize(), _indexMessageId: this.indexMessageId, _pending: this._dirty };
-    const tmp = `${this.cachePath}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(data, null, 2));
-    await fs.rename(tmp, this.cachePath);
+  /** Menulis cache lokal secara berurutan (penulisan bersamaan bisa saling bentrok). */
+  _writeLocal() {
+    this._writeChain = (this._writeChain || Promise.resolve()).catch(() => {}).then(async () => {
+      const data = { ...this._serialize(), _indexMessageId: this.indexMessageId, _pending: this._dirty };
+      const tmp = `${this.cachePath}.${process.pid}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify(data, null, 2));
+      await fs.rename(tmp, this.cachePath);
+    });
+    return this._writeChain;
   }
 
   /** Menjalankan perubahan secara berurutan, setelah mengambil data terbaru dari Telegram. */
@@ -224,21 +295,128 @@ class LetterStore {
     }
   }
 
-  // ---------- akun login ----------
+  // ---------- pengguna ----------
 
-  setAccount(username, password) {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = crypto.scryptSync(password, salt, 32).toString('hex');
-    return this.mutate(() => { this.account = { username, salt, hash, updatedAt: new Date().toISOString() }; });
+  activeUsers() {
+    return Object.values(this.users).filter((u) => !u.deletedAt);
+  }
+
+  getUser(username) {
+    const u = this.users[String(username || '').toLowerCase()];
+    return u && !u.deletedAt ? u : null;
+  }
+
+  publicUser(u) {
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role } : null;
   }
 
   checkLogin(username, password) {
-    const a = this.account;
-    if (!a) return false;
-    const hash = crypto.scryptSync(String(password), a.salt, 32);
-    const okHash = crypto.timingSafeEqual(hash, Buffer.from(a.hash, 'hex'));
-    const okUser = String(username).toLowerCase() === a.username.toLowerCase();
-    return okHash && okUser;
+    const u = this.getUser(username);
+    if (!u) {
+      hashPassword(password); // samakan waktu proses
+      return null;
+    }
+    const { hash } = hashPassword(password, u.salt);
+    const ok = crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(u.hash, 'hex'));
+    return ok ? u : null;
+  }
+
+  /** Membuat pengguna pertama (admin). Dipakai saat pengaturan awal. */
+  bootstrapAdmin({ username, nama, salt, hash, password }) {
+    const cred = password ? hashPassword(password) : { salt, hash };
+    return this.mutate(() => {
+      if (this.activeUsers().length) return;
+      this.users[username.toLowerCase()] = { username, nama: nama || username, role: 'admin', ...cred, updatedAt: now() };
+    });
+  }
+
+  addUser({ username, nama, role, password }) {
+    username = str(username, 40);
+    if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw httpError(400, 'Username 3–40 karakter: huruf, angka, titik, garis bawah, atau strip');
+    if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
+    if (String(password || '').length < 6) throw httpError(400, 'Password minimal 6 karakter');
+    return this.mutate(() => {
+      if (this.getUser(username)) throw httpError(400, 'Username sudah dipakai');
+      const u = { username, nama: str(nama, 100) || username, role, ...hashPassword(password), updatedAt: now() };
+      this.users[username.toLowerCase()] = u;
+      return this.publicUser(u);
+    });
+  }
+
+  updateUser(username, { nama, role, password }) {
+    return this.mutate(() => {
+      const u = this.getUser(username);
+      if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
+      if (role !== undefined) {
+        if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
+        if (u.role === 'admin' && role !== 'admin' && this.activeUsers().filter((x) => x.role === 'admin').length === 1) {
+          throw httpError(400, 'Harus ada minimal satu admin');
+        }
+        u.role = role;
+      }
+      if (nama !== undefined) u.nama = str(nama, 100) || u.username;
+      if (password !== undefined && password !== '') {
+        if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
+        Object.assign(u, hashPassword(password));
+      }
+      u.updatedAt = now();
+      return this.publicUser(u);
+    });
+  }
+
+  removeUser(username) {
+    return this.mutate(() => {
+      const u = this.getUser(username);
+      if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
+      if (u.role === 'admin' && this.activeUsers().filter((x) => x.role === 'admin').length === 1) {
+        throw httpError(400, 'Admin terakhir tidak bisa dihapus');
+      }
+      u.deletedAt = now();
+      u.updatedAt = u.deletedAt;
+    });
+  }
+
+  // ---------- pengaturan ----------
+
+  updateSettings(input) {
+    return this.mutate(() => {
+      const s = this.settings;
+      if (input.namaInstansi !== undefined) s.namaInstansi = str(input.namaInstansi, 200);
+      if (input.kodeInstansi !== undefined) s.kodeInstansi = str(input.kodeInstansi, 40);
+      if (input.formatNomor !== undefined) {
+        const f = str(input.formatNomor, 120);
+        if (!f.includes('{no}')) throw httpError(400, 'Format nomor wajib memuat {no}');
+        s.formatNomor = f;
+      }
+      if (input.pengingatAktif !== undefined) s.pengingatAktif = !!input.pengingatAktif;
+      if (input.pengingatJam !== undefined) {
+        const j = Number(input.pengingatJam);
+        if (!(j >= 0 && j <= 23)) throw httpError(400, 'Jam pengingat 0–23');
+        s.pengingatJam = Math.floor(j);
+      }
+      s.updatedAt = now();
+      this.settings = { ...s };
+      return this.settings;
+    });
+  }
+
+  /** Menyusun nomor surat keluar dari format, mis. 005/UND/DISDIK/XII/2026. */
+  formatNomor(n, { tanggal, kode }) {
+    const d = DATE_RE.test(tanggal || '') ? tanggal : localDate();
+    const [y, m] = d.split('-');
+    const out = (this.settings.formatNomor || DEFAULT_SETTINGS.formatNomor)
+      .replace(/\{no\}/g, String(n).padStart(3, '0'))
+      .replace(/\{kode\}/g, kode || '')
+      .replace(/\{instansi\}/g, this.settings.kodeInstansi || '')
+      .replace(/\{bulan\}/g, ROMAWI[Number(m) - 1])
+      .replace(/\{bulan_angka\}/g, m)
+      .replace(/\{tahun\}/g, y);
+    return out.replace(/\/{2,}/g, '/').replace(/^\/|\/$/g, '').replace(/--+/g, '-');
+  }
+
+  previewNomor({ tanggal, kode }) {
+    const year = (DATE_RE.test(tanggal || '') ? tanggal : localDate()).slice(0, 4);
+    return this.formatNomor((this.counters[`nomor-keluar-${year}`] || 0) + 1, { tanggal, kode });
   }
 
   // ---------- operasi surat ----------
@@ -252,14 +430,19 @@ class LetterStore {
 
   list(filters = {}) {
     const q = (filters.q || '').trim().toLowerCase();
+    const today = localDate();
     let items = this.letters.filter((l) => {
       if (filters.jenis && l.jenis !== filters.jenis) return false;
       if (filters.sifat && l.sifat !== filters.sifat) return false;
+      if (filters.status === 'belum') { if (l.status === 'selesai') return false; } else if (filters.status && l.status !== filters.status) return false;
       if (filters.dari && l.tanggal < filters.dari) return false;
       if (filters.sampai && l.tanggal > filters.sampai) return false;
       if (filters.klasifikasi && (l.klasifikasi || '').toLowerCase() !== filters.klasifikasi.toLowerCase()) return false;
+      if (filters.tenggat === '1' && !(l.tenggat && l.status !== 'selesai' && l.tenggat <= addDays(today, 3))) return false;
+      if (filters.tanpaRahasia && l.sifat === 'rahasia') return false;
       if (q) {
-        const hay = [l.agenda, l.nomor, l.perihal, l.pihak, l.klasifikasi, l.keterangan, l.file && l.file.name]
+        const hay = [l.agenda, l.nomor, l.perihal, l.pihak, l.klasifikasi, l.keterangan,
+          ...l.files.map((f) => f.name), ...l.disposisi.map((d) => `${d.kepada} ${d.instruksi}`)]
           .filter(Boolean).join(' ').toLowerCase();
         if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
       }
@@ -274,13 +457,35 @@ class LetterStore {
     return this.letters.find((l) => l.id === id) || null;
   }
 
+  findByAgenda(agenda) {
+    const a = String(agenda || '').trim().toUpperCase();
+    return this.letters.find((l) => (l.agenda || '').toUpperCase() === a) || null;
+  }
+
+  /** Surat (dan disposisi) yang belum selesai dengan tenggat dalam `days` hari ke depan atau sudah lewat. */
+  dueSoon(days = 1) {
+    const limit = addDays(localDate(), days);
+    const out = [];
+    for (const l of this.letters) {
+      if (l.status === 'selesai') continue;
+      if (l.tenggat && l.tenggat <= limit) out.push({ letter: l, tenggat: l.tenggat, jenis: 'surat' });
+      for (const d of l.disposisi) {
+        if (d.status !== 'selesai' && d.batas && d.batas <= limit) out.push({ letter: l, tenggat: d.batas, jenis: 'disposisi', disposisi: d });
+      }
+    }
+    return out.sort((a, b) => a.tenggat.localeCompare(b.tenggat));
+  }
+
   stats() {
     const year = String(new Date().getFullYear());
-    const s = { total: this.letters.length, masuk: 0, keluar: 0, tahunIni: 0, totalBytes: 0 };
+    const s = { total: this.letters.length, masuk: 0, keluar: 0, tahunIni: 0, belumSelesai: 0, tenggatDekat: 0, totalBytes: 0 };
+    const limit = addDays(localDate(), 3);
     for (const l of this.letters) {
       s[l.jenis] = (s[l.jenis] || 0) + 1;
       if ((l.tanggal || '').startsWith(year)) s.tahunIni++;
-      s.totalBytes += (l.file && l.file.size) || 0;
+      if (l.status !== 'selesai') s.belumSelesai++;
+      if (l.status !== 'selesai' && l.tenggat && l.tenggat <= limit) s.tenggatDekat++;
+      for (const f of l.files) s.totalBytes += f.size || 0;
     }
     s.lastSync = this.lastSync;
     s.pendingSync = this._dirty;
@@ -288,19 +493,7 @@ class LetterStore {
     return s;
   }
 
-  async create(input, file, user) {
-    const meta = validate(input);
-    if (!file) throw httpError(400, 'Berkas surat wajib diunggah');
-    const id = crypto.randomUUID();
-    const letter = {
-      id,
-      agenda: '(baru)',
-      ...meta,
-      file: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      createdBy: user || null,
-    };
+  async _upload(letter, file, user) {
     const msg = await this.tg.sendDocument(this.chatId, {
       buffer: file.buffer,
       filename: file.originalname,
@@ -308,40 +501,80 @@ class LetterStore {
       caption: caption(letter),
     });
     const doc = msg.document || {};
-    letter.file = {
+    return {
+      id: uid(),
       name: file.originalname,
       size: doc.file_size || file.size,
       mime: doc.mime_type || file.mimetype,
       fileId: doc.file_id,
       fileUniqueId: doc.file_unique_id,
       messageId: msg.message_id,
+      addedAt: now(),
+      addedBy: user || null,
     };
-    // Nomor agenda diambil setelah data terbaru dari perangkat lain digabung.
+  }
+
+  async create(input, files, user) {
+    const meta = validate(input);
+    files = (Array.isArray(files) ? files : [files]).filter(Boolean);
+    if (!files.length) throw httpError(400, 'Berkas surat wajib diunggah');
+    if (files.length > MAX_FILES) throw httpError(400, `Maksimal ${MAX_FILES} berkas per surat`);
+    const autoNomor = meta.jenis === 'keluar' && (input.nomorOtomatis === '1' || input.nomorOtomatis === true);
+    if (!meta.nomor && !autoNomor) throw httpError(400, 'Nomor surat wajib diisi');
+    const letter = normalizeLetter({
+      id: crypto.randomUUID(),
+      agenda: '(baru)',
+      ...meta,
+      nomor: meta.nomor || '(otomatis)',
+      files: [],
+      createdAt: now(),
+      updatedAt: now(),
+      createdBy: user || null,
+    });
+    for (const f of files) letter.files.push(await this._upload(letter, f, user));
+    // Nomor agenda (dan nomor surat otomatis) diambil setelah data terbaru dari perangkat lain digabung.
     await this.mutate(() => {
       letter.agenda = this._nextAgenda(meta.jenis, meta.tanggal);
+      if (autoNomor) {
+        const key = `nomor-keluar-${meta.tanggal.slice(0, 4)}`;
+        this.counters[key] = (this.counters[key] || 0) + 1;
+        letter.nomor = this.formatNomor(this.counters[key], { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
+      }
+      letter.history.push({ at: now(), by: user || null, aksi: 'dibuat' });
+      letter.updatedAt = now();
       this.letters.push(letter);
     });
-    await this._updateCaption(letter);
+    await this._updateCaptions(letter);
     return letter;
   }
 
-  async update(id, input) {
+  async update(id, input, user) {
     const letter = await this.mutate(() => {
       const l = this.get(id);
       if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const before = { ...l };
       const meta = validate({ ...l, ...input });
-      Object.assign(l, meta, { updatedAt: new Date().toISOString() });
+      if (!meta.nomor) throw httpError(400, 'Nomor surat wajib diisi');
+      if (input.status !== undefined) {
+        if (!STATUS.includes(input.status)) throw httpError(400, 'Status tidak valid');
+        meta.status = input.status;
+      }
+      Object.assign(l, meta, { updatedAt: now() });
+      const changed = Object.keys(meta).filter((k) => String(before[k] ?? '') !== String(l[k] ?? ''));
+      if (changed.length) l.history.push({ at: now(), by: user || null, aksi: 'diubah', detail: changed.join(', ') });
       return l;
     });
-    await this._updateCaption(letter);
+    await this._updateCaptions(letter);
     return letter;
   }
 
-  async _updateCaption(letter) {
-    if (!letter.file || !letter.file.messageId) return;
-    await this.tg.editMessageCaption(this.chatId, letter.file.messageId, caption(letter)).catch((e) => {
-      if (!/not modified/i.test(e.message)) this.log.warn(`[store] Gagal memperbarui caption: ${e.message}`);
-    });
+  async _updateCaptions(letter) {
+    for (const f of letter.files) {
+      if (!f.messageId) continue;
+      await this.tg.editMessageCaption(this.chatId, f.messageId, caption(letter)).catch((e) => {
+        if (!/not modified/i.test(e.message)) this.log.warn(`[store] Gagal memperbarui caption: ${e.message}`);
+      });
+    }
   }
 
   async remove(id) {
@@ -349,12 +582,13 @@ class LetterStore {
       const idx = this.letters.findIndex((l) => l.id === id);
       if (idx === -1) throw httpError(404, 'Surat tidak ditemukan');
       const [l] = this.letters.splice(idx, 1);
-      this.deleted[id] = new Date().toISOString();
+      this.deleted[id] = now();
       return l;
     });
     let warning = null;
-    if (letter.file && letter.file.messageId) {
-      await this.tg.deleteMessage(this.chatId, letter.file.messageId).catch((e) => {
+    for (const f of letter.files) {
+      if (!f.messageId) continue;
+      await this.tg.deleteMessage(this.chatId, f.messageId).catch((e) => {
         warning = `Data dihapus, tetapi pesan di Telegram gagal dihapus: ${e.message}`;
         this.log.warn(`[store] ${warning}`);
       });
@@ -362,12 +596,111 @@ class LetterStore {
     return { letter, warning };
   }
 
-  async openFile(id) {
-    const letter = this.get(id);
-    if (!letter || !letter.file) throw httpError(404, 'Surat tidak ditemukan');
-    const res = await this.tg.fetchFile(letter.file.fileId);
-    return { letter, res };
+  // ---------- lampiran ----------
+
+  async addFiles(id, files, user) {
+    const l0 = this.get(id);
+    if (!l0) throw httpError(404, 'Surat tidak ditemukan');
+    files = (files || []).filter(Boolean);
+    if (!files.length) throw httpError(400, 'Pilih berkas yang akan dilampirkan');
+    if (l0.files.length + files.length > MAX_FILES) throw httpError(400, `Maksimal ${MAX_FILES} berkas per surat`);
+    const uploaded = [];
+    for (const f of files) uploaded.push(await this._upload(l0, f, user));
+    return this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat sudah dihapus');
+      l.files.push(...uploaded);
+      l.history.push({ at: now(), by: user || null, aksi: 'lampiran ditambah', detail: uploaded.map((f) => f.name).join(', ') });
+      l.updatedAt = now();
+      return l;
+    });
   }
+
+  async removeFile(id, fileId, user) {
+    let removed;
+    const letter = await this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const idx = l.files.findIndex((f) => f.id === fileId);
+      if (idx === -1) throw httpError(404, 'Lampiran tidak ditemukan');
+      if (l.files.length === 1) throw httpError(400, 'Surat harus punya minimal satu berkas');
+      [removed] = l.files.splice(idx, 1);
+      l.history.push({ at: now(), by: user || null, aksi: 'lampiran dihapus', detail: removed.name });
+      l.updatedAt = now();
+      return l;
+    });
+    if (removed.messageId) await this.tg.deleteMessage(this.chatId, removed.messageId).catch(() => {});
+    return letter;
+  }
+
+  async openFile(id, fileId) {
+    const letter = this.get(id);
+    if (!letter) throw httpError(404, 'Surat tidak ditemukan');
+    const file = fileId ? letter.files.find((f) => f.id === fileId) : letter.files[0];
+    if (!file) throw httpError(404, 'Berkas tidak ditemukan');
+    const res = await this.tg.fetchFile(file.fileId);
+    return { letter, file, res };
+  }
+
+  // ---------- disposisi ----------
+
+  addDisposisi(id, input, user) {
+    const d = validateDisposisi(input);
+    return this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const item = { id: uid(), at: now(), by: user || null, ...d, status: 'belum', catatan: '' };
+      l.disposisi.push(item);
+      if (l.status === 'baru') l.status = 'diproses';
+      l.history.push({ at: now(), by: user || null, aksi: 'disposisi', detail: `kepada ${d.kepada}` });
+      l.updatedAt = now();
+      return l;
+    });
+  }
+
+  updateDisposisi(id, did, input, user) {
+    return this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const d = l.disposisi.find((x) => x.id === did);
+      if (!d) throw httpError(404, 'Disposisi tidak ditemukan');
+      if (input.status !== undefined) {
+        if (!['belum', 'proses', 'selesai'].includes(input.status)) throw httpError(400, 'Status disposisi tidak valid');
+        d.status = input.status;
+      }
+      if (input.catatan !== undefined) d.catatan = str(input.catatan, 500);
+      d.updatedAt = now();
+      d.updatedBy = user || null;
+      l.history.push({ at: now(), by: user || null, aksi: 'disposisi diperbarui', detail: `${d.kepada}: ${d.status}` });
+      // Semua disposisi selesai -> surat selesai.
+      if (l.disposisi.length && l.disposisi.every((x) => x.status === 'selesai')) l.status = 'selesai';
+      else if (l.status === 'selesai' && d.status !== 'selesai') l.status = 'diproses';
+      l.updatedAt = now();
+      return l;
+    });
+  }
+
+  // ---------- pengingat ----------
+
+  /**
+   * Mengklaim jatah pengingat hari ini (supaya beberapa perangkat tidak mengirim
+   * pengingat yang sama). Mengembalikan daftar item, atau null bila tidak perlu.
+   */
+  async claimReminder(date = localDate()) {
+    return this.mutate(() => {
+      if (!this.settings.pengingatAktif) return null;
+      if (this.meta.pengingatTerakhir === date) return null;
+      const items = this.dueSoon(1);
+      this.meta.pengingatTerakhir = date;
+      return items;
+    });
+  }
+}
+
+function addDays(dateStr, n) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Membaca indeks yang disematkan. Bila messageId sama dengan knownMessageId, isi berkas tidak diunduh ulang. */
@@ -404,15 +737,28 @@ function validate(input) {
     klasifikasi: str(input.klasifikasi, 100),
     sifat: str(input.sifat, 20).toLowerCase() || 'biasa',
     keterangan: str(input.keterangan, 1000),
+    tenggat: str(input.tenggat, 10),
   };
   if (!JENIS.includes(meta.jenis)) throw httpError(400, 'Jenis surat harus "masuk" atau "keluar"');
-  if (!meta.nomor) throw httpError(400, 'Nomor surat wajib diisi');
   if (!DATE_RE.test(meta.tanggal)) throw httpError(400, 'Tanggal surat wajib diisi (format YYYY-MM-DD)');
   if (meta.tanggalDiterima && !DATE_RE.test(meta.tanggalDiterima)) throw httpError(400, 'Format tanggal diterima tidak valid');
+  if (meta.tenggat && !DATE_RE.test(meta.tenggat)) throw httpError(400, 'Format tenggat tidak valid');
   if (!meta.perihal) throw httpError(400, 'Perihal wajib diisi');
   if (!meta.pihak) throw httpError(400, meta.jenis === 'masuk' ? 'Pengirim wajib diisi' : 'Tujuan wajib diisi');
   if (!SIFAT.includes(meta.sifat)) throw httpError(400, 'Sifat surat tidak valid');
   return meta;
+}
+
+function validateDisposisi(input) {
+  const d = {
+    kepada: str(input.kepada, 150),
+    instruksi: str(input.instruksi, 1000),
+    batas: str(input.batas, 10),
+  };
+  if (!d.kepada) throw httpError(400, 'Tujuan disposisi wajib diisi');
+  if (!d.instruksi) throw httpError(400, 'Isi instruksi disposisi');
+  if (d.batas && !DATE_RE.test(d.batas)) throw httpError(400, 'Format batas waktu tidak valid');
+  return d;
 }
 
 function caption(l) {
@@ -425,9 +771,13 @@ function caption(l) {
     `Perihal: ${l.perihal}`,
   ];
   if (l.klasifikasi) lines.push(`Klasifikasi: ${l.klasifikasi}`);
+  if (l.tenggat) lines.push(`Tenggat: ${l.tenggat}`);
   if (l.keterangan) lines.push(`Ket: ${l.keterangan}`);
   lines.push(`ID: ${l.id}`);
   return lines.join('\n').slice(0, 1024);
 }
 
-module.exports = { LetterStore, validate, caption, readRemoteIndex, INDEX_FILENAME, httpError };
+module.exports = {
+  LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,
+  INDEX_FILENAME, ROLES, STATUS, httpError,
+};

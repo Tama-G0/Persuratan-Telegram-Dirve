@@ -4,29 +4,46 @@ const multer = require('multer');
 const { Readable } = require('stream');
 const { createAuth } = require('./auth');
 const { serveStatic } = require('./static');
+const { renderAgenda, renderDisposisi } = require('./print');
 
-const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar)$/i;
+const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|heic|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar)$/i;
+const PREVIEW_MIME = /^(application\/pdf|image\/(png|jpeg|webp))$/;
+
+// Hak akses per peran.
+const CAN = {
+  lihat: ['admin', 'staf', 'pimpinan'],
+  tulis: ['admin', 'staf'], // tambah/ubah/hapus surat & lampiran
+  disposisi: ['admin', 'staf', 'pimpinan'],
+  kelola: ['admin'], // pengguna & pengaturan
+};
 
 function createApp({ store, config }) {
   const app = express();
   const auth = createAuth({
-    verify: (u, p) => (store.checkLogin(u, p) ? store.account.username : null),
+    verify: (u, p) => { const user = store.checkLogin(u, p); return user ? user.username : null; },
+    lookup: (u) => store.getUser(u),
+    describe: (u) => store.publicUser(u),
     secret: config.sessionSecret,
   });
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: config.maxFileMb * 1024 * 1024, files: 1 },
+    limits: { fileSize: config.maxFileMb * 1024 * 1024, files: 10 },
     fileFilter: (req, file, cb) => {
       // multer membaca nama berkas sebagai latin1; ubah ke UTF-8.
       file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
       if (!ALLOWED_EXT.test(file.originalname)) {
-        const e = new Error('Jenis berkas tidak didukung. Gunakan PDF, gambar, dokumen Office, TXT, ZIP, atau RAR.');
+        const e = new Error(`Jenis berkas "${file.originalname}" tidak didukung. Gunakan PDF, gambar, dokumen Office, TXT, ZIP, atau RAR.`);
         e.status = 400;
         return cb(e);
       }
       cb(null, true);
     },
   });
+  const allow = (perm) => (req, res, next) => {
+    if (!CAN[perm].includes(req.user.role)) return res.status(403).json({ error: 'Anda tidak punya izin untuk tindakan ini' });
+    next();
+  };
+  const who = (req) => req.user.username;
 
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -41,10 +58,17 @@ function createApp({ store, config }) {
   const api = express.Router();
   api.post('/login', auth.login);
   api.post('/logout', auth.logout);
-  api.get('/me', auth.me);
   api.get('/config', (req, res) => res.json({ maxFileMb: config.maxFileMb }));
 
   api.use(auth.require);
+
+  api.get('/me', (req, res) => res.json({ user: store.publicUser(req.user) }));
+  api.put('/me/password', async (req, res) => {
+    const { lama, baru } = req.body || {};
+    if (!store.checkLogin(req.user.username, lama || '')) return res.status(400).json({ error: 'Password lama salah' });
+    await store.updateUser(req.user.username, { password: baru || '' });
+    res.json({ ok: true });
+  });
 
   // Statistik juga dipakai antarmuka untuk mendeteksi perubahan dari perangkat lain.
   api.get('/stats', async (req, res) => {
@@ -52,25 +76,30 @@ function createApp({ store, config }) {
     res.json(store.stats());
   });
 
-  api.get('/letters', (req, res) => {
-    const { q, jenis, sifat, dari, sampai, klasifikasi } = req.query;
-    res.json({ items: store.list({ q, jenis, sifat, dari, sampai, klasifikasi }) });
-  });
+  const filtersOf = (q) => {
+    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat } = q;
+    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat };
+  };
+
+  api.get('/letters', (req, res) => res.json({ items: store.list(filtersOf(req.query)) }));
 
   api.get('/letters/export.csv', (req, res) => {
-    const { q, jenis, sifat, dari, sampai, klasifikasi } = req.query;
-    const items = store.list({ q, jenis, sifat, dari, sampai, klasifikasi });
-    const cols = ['agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'keterangan'];
+    const items = store.list(filtersOf(req.query));
+    const cols = ['agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
     const esc = (v) => {
       let s = String(v ?? '');
       if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // cegah formula injection di Excel
       return `"${s.replace(/"/g, '""')}"`;
     };
-    const rows = [cols.concat('berkas').join(',')].concat(
-      items.map((l) => cols.map((c) => esc(l[c])).concat(esc(l.file && l.file.name)).join(',')));
+    const rows = [cols.concat('berkas', 'disposisi').join(',')].concat(items.map((l) => cols.map((c) => esc(l[c]))
+      .concat(esc(l.files.map((f) => f.name).join('; ')), esc(l.disposisi.map((d) => `${d.kepada} (${d.status})`).join('; '))).join(',')));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="daftar-surat.csv"');
     res.send('﻿' + rows.join('\r\n'));
+  });
+
+  api.get('/nomor-baru', allow('tulis'), (req, res) => {
+    res.json({ nomor: store.previewNomor({ tanggal: req.query.tanggal, kode: req.query.kode }) });
   });
 
   api.get('/letters/:id', (req, res) => {
@@ -79,33 +108,74 @@ function createApp({ store, config }) {
     res.json(l);
   });
 
-  api.post('/letters', upload.single('berkas'), async (req, res) => {
-    const letter = await store.create(req.body, req.file, req.user);
-    res.status(201).json(letter);
+  api.post('/letters', allow('tulis'), upload.array('berkas', 10), async (req, res) => {
+    res.status(201).json(await store.create(req.body, req.files, who(req)));
   });
 
   api.put('/letters/:id', async (req, res) => {
-    res.json(await store.update(req.params.id, req.body));
+    const body = req.body || {};
+    // Pimpinan hanya boleh mengubah status surat.
+    if (!CAN.tulis.includes(req.user.role)) {
+      if (Object.keys(body).some((k) => k !== 'status')) return res.status(403).json({ error: 'Anda hanya bisa mengubah status surat' });
+    }
+    res.json(await store.update(req.params.id, body, who(req)));
   });
 
-  api.delete('/letters/:id', async (req, res) => {
+  api.delete('/letters/:id', allow('tulis'), async (req, res) => {
     const { warning } = await store.remove(req.params.id);
     res.json({ ok: true, warning });
   });
 
-  api.get('/letters/:id/file', async (req, res) => {
-    const { letter, res: tgRes } = await store.openFile(req.params.id);
-    const name = letter.file.name || 'surat';
-    const inline = req.query.inline === '1' && /^(application\/pdf|image\/(png|jpeg|webp))$/.test(letter.file.mime || '');
-    res.setHeader('Content-Type', inline ? letter.file.mime : (letter.file.mime || 'application/octet-stream'));
+  // Lampiran
+  api.post('/letters/:id/files', allow('tulis'), upload.array('berkas', 10), async (req, res) => {
+    res.json(await store.addFiles(req.params.id, req.files, who(req)));
+  });
+  api.delete('/letters/:id/files/:fid', allow('tulis'), async (req, res) => {
+    res.json(await store.removeFile(req.params.id, req.params.fid, who(req)));
+  });
+  const sendFile = async (req, res) => {
+    const { file, res: tgRes } = await store.openFile(req.params.id, req.params.fid);
+    const name = file.name || 'surat';
+    const inline = req.query.inline === '1' && PREVIEW_MIME.test(file.mime || '');
+    res.setHeader('Content-Type', file.mime || 'application/octet-stream');
     res.setHeader('Content-Disposition',
       `${inline ? 'inline' : 'attachment'}; filename="${name.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`);
     const len = tgRes.headers.get('content-length');
     if (len) res.setHeader('Content-Length', len);
     Readable.fromWeb(tgRes.body).pipe(res);
+  };
+  api.get('/letters/:id/file', sendFile);
+  api.get('/letters/:id/files/:fid', sendFile);
+
+  // Disposisi
+  api.post('/letters/:id/disposisi', allow('disposisi'), async (req, res) => {
+    res.status(201).json(await store.addDisposisi(req.params.id, req.body || {}, who(req)));
+  });
+  api.put('/letters/:id/disposisi/:did', allow('disposisi'), async (req, res) => {
+    res.json(await store.updateDisposisi(req.params.id, req.params.did, req.body || {}, who(req)));
   });
 
+  // Pengguna
+  api.get('/users', allow('kelola'), (req, res) => {
+    res.json({ items: store.activeUsers().map((u) => store.publicUser(u)).sort((a, b) => a.username.localeCompare(b.username)) });
+  });
+  api.post('/users', allow('kelola'), async (req, res) => res.status(201).json(await store.addUser(req.body || {})));
+  api.put('/users/:username', allow('kelola'), async (req, res) => {
+    const { nama, role, password } = req.body || {};
+    res.json(await store.updateUser(req.params.username, { nama, role, password }));
+  });
+  api.delete('/users/:username', allow('kelola'), async (req, res) => {
+    if (req.params.username.toLowerCase() === req.user.username.toLowerCase()) return res.status(400).json({ error: 'Tidak bisa menghapus akun sendiri' });
+    await store.removeUser(req.params.username);
+    res.json({ ok: true });
+  });
+
+  // Pengaturan instansi
+  api.get('/settings', (req, res) => res.json(store.settings));
+  api.put('/settings', allow('kelola'), async (req, res) => res.json(await store.updateSettings(req.body || {})));
+
   api.post('/sync', async (req, res) => {
+    await store.refresh({ force: true });
     store._dirty = true;
     await store.flush();
     res.json(store.stats());
@@ -113,9 +183,21 @@ function createApp({ store, config }) {
 
   app.use('/api', api);
 
+  // Halaman cetak (buka di jendela baru, lalu Cetak / Simpan sebagai PDF)
+  app.get('/cetak/agenda', auth.require, (req, res) => {
+    const f = filtersOf(req.query);
+    res.type('html').send(renderAgenda({ items: store.list(f).reverse(), filters: f, settings: store.settings, user: req.user }));
+  });
+  app.get('/cetak/disposisi/:id', auth.require, (req, res) => {
+    const l = store.get(req.params.id);
+    if (!l) return res.status(404).type('text').send('Surat tidak ditemukan');
+    res.type('html').send(renderDisposisi({ letter: l, settings: store.settings, users: store.users }));
+  });
+
   app.use((err, req, res, next) => {
     if (err instanceof multer.MulterError) {
-      const msg = err.code === 'LIMIT_FILE_SIZE' ? `Ukuran berkas melebihi ${config.maxFileMb} MB` : err.message;
+      const msg = err.code === 'LIMIT_FILE_SIZE' ? `Ukuran berkas melebihi ${config.maxFileMb} MB`
+        : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Maksimal 10 berkas sekali unggah' : err.message;
       return res.status(400).json({ error: msg });
     }
     const status = err.status || 500;
@@ -126,4 +208,4 @@ function createApp({ store, config }) {
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, CAN };

@@ -39,7 +39,11 @@ function createWindow(url) {
 
   // Tautan luar dibuka di browser bawaan; selain itu tetap di jendela aplikasi.
   win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (!target.startsWith(url)) shell.openExternal(target);
+    // Halaman cetak (laporan, disposisi) dibuka di jendela aplikasi baru.
+    if (target.startsWith(url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 1100, height: 800, autoHideMenuBar: true, title: 'Cetak' } };
+    }
+    shell.openExternal(target);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, target) => {

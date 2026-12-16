@@ -6,7 +6,7 @@ const multer = require('multer');
 function startFakeTelegram(token = 'TEST:TOKEN') {
   const app = express();
   const upload = multer({ storage: multer.memoryStorage() });
-  const state = { messages: new Map(), files: new Map(), pinned: null, nextId: 1, calls: [] };
+  const state = { messages: new Map(), files: new Map(), pinned: null, nextId: 1, calls: [], sent: [], outsiders: new Set([999]) };
 
   const ok = (res, result) => res.json({ ok: true, result });
   const fail = (res, description) => res.status(400).json({ ok: false, error_code: 400, description });
@@ -18,10 +18,22 @@ function startFakeTelegram(token = 'TEST:TOKEN') {
     state.calls.push(m);
     switch (m) {
       case 'getMe': return ok(res, { id: 1, is_bot: true, username: 'fake_bot' });
+      case 'sendMessage':
+      case 'copyMessage':
+        state.sent.push({ method: m, ...p });
+        return ok(res, { message_id: state.nextId++ });
+      case 'answerCallbackQuery':
+      case 'setMyCommands':
+        return ok(res, true);
       case 'getChatMember':
+        if (state.outsiders.has(Number(p.user_id))) return ok(res, { status: 'left', user: { id: Number(p.user_id) } });
         return ok(res, { status: 'administrator', user: { id: Number(p.user_id) }, can_post_messages: true, can_edit_messages: true, can_delete_messages: true });
-      case 'getUpdates':
-        return ok(res, [{ update_id: 1, my_chat_member: { chat: { id: -100, type: 'channel', title: 'Arsip' } } }]);
+      case 'getUpdates': {
+        const ups = [{ update_id: 1, my_chat_member: { chat: { id: -100, type: 'channel', title: 'Arsip' } } }]
+          .filter((u) => u.update_id >= Number(p.offset || 0));
+        if (ups.length || !p.timeout) return ok(res, ups);
+        return setTimeout(() => ok(res, []), 1000);
+      }
       case 'getChat': {
         const pinned = state.pinned && state.messages.get(state.pinned);
         return ok(res, { id: -100, type: 'channel', title: 'Arsip', ...(pinned ? { pinned_message: pinned } : {}) });

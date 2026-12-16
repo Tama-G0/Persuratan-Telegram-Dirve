@@ -6,37 +6,45 @@ const os = require('os');
 const path = require('path');
 const { startFakeTelegram } = require('./fake-telegram');
 const { TelegramClient } = require('../src/telegram');
-const { LetterStore } = require('../src/store');
+const { LetterStore, localDate, addDays } = require('../src/store');
 const { createApp } = require('../src/app');
 
-let tg, server, base, cookie, store, dataDir;
+let tg, server, base, store;
 const silent = { info() {}, warn() {}, error() {} };
-
 const config = { sessionSecret: 'x'.repeat(32), maxFileMb: 1 };
+const cookies = {};
 
-function makeStore(dir, server = tg) {
-  const telegram = new TelegramClient({ token: server.token, apiBase: server.base });
+function makeStore(dir, srv = tg) {
+  const telegram = new TelegramClient({ token: srv.token, apiBase: srv.base });
   return new LetterStore({ telegram, chatId: '-100', dataDir: dir, syncDelayMs: 50, logger: silent });
 }
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
-async function req(p, opts = {}) {
-  return fetch(`${base}${p}`, { ...opts, headers: { ...(opts.headers || {}), ...(cookie ? { cookie } : {}) } });
+async function req(p, opts = {}, as = 'admin') {
+  const c = cookies[as];
+  return fetch(`${base}${p}`, { redirect: 'manual', ...opts, headers: { ...(opts.headers || {}), ...(c ? { cookie: c } : {}) } });
+}
+const jsonReq = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+async function login(username, password) {
+  const r = await req('/api/login', jsonReq('POST', { username, password }), null);
+  if (r.status === 200) cookies[username] = r.headers.get('set-cookie').split(';')[0];
+  return r;
 }
 
-function letterForm(overrides = {}, file = { name: 'undangan.pdf', type: 'application/pdf', body: '%PDF-1.4 surat' }) {
+function letterForm(overrides = {}, files = [{ name: 'undangan.pdf', type: 'application/pdf', body: '%PDF-1.4 surat' }]) {
   const fd = new FormData();
   const fields = { jenis: 'masuk', nomor: '005/UND/2026', tanggal: '2026-12-01', pihak: 'Dinas Pendidikan', perihal: 'Undangan rapat koordinasi', sifat: 'penting', ...overrides };
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
-  if (file) fd.append('berkas', new Blob([file.body], { type: file.type }), file.name);
+  for (const f of files || []) fd.append('berkas', new Blob([f.body], { type: f.type }), f.name);
   return fd;
 }
 
 before(async () => {
   tg = await startFakeTelegram();
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'persuratan-'));
-  store = makeStore(dataDir);
+  store = makeStore(tmp('persuratan-'));
   await store.init();
-  await store.setAccount('admin', 'rahasia123');
+  await store.bootstrapAdmin({ username: 'admin', password: 'rahasia123' });
   const app = createApp({ store, config });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -45,101 +53,174 @@ before(async () => {
 after(() => { server.close(); tg.server.close(); });
 
 test('API menolak akses tanpa login', async () => {
-  const r = await req('/api/letters');
-  assert.strictEqual(r.status, 401);
+  assert.strictEqual((await req('/api/letters', {}, null)).status, 401);
+  assert.strictEqual((await req('/cetak/agenda', { headers: { accept: 'text/html' } }, null)).status, 302);
 });
 
 test('login dengan password salah ditolak, benar diterima', async () => {
-  let r = await req('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'salah' }) });
-  assert.strictEqual(r.status, 401);
-  r = await req('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'admin', password: 'rahasia123' }) });
+  assert.strictEqual((await login('admin', 'salah')).status, 401);
+  const r = await login('admin', 'rahasia123');
   assert.strictEqual(r.status, 200);
-  cookie = r.headers.get('set-cookie').split(';')[0];
   assert.match(r.headers.get('set-cookie'), /HttpOnly/);
+  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'admin' });
 });
 
 let firstId;
-test('tambah surat mengunggah berkas ke Telegram dan memberi nomor agenda', async () => {
-  const r = await req('/api/letters', { method: 'POST', body: letterForm() });
+test('tambah surat dengan beberapa berkas, nomor agenda otomatis', async () => {
+  const r = await req('/api/letters', { method: 'POST', body: letterForm({ tenggat: localDate() }, [
+    { name: 'undangan.pdf', type: 'application/pdf', body: '%PDF-1.4 surat' },
+    { name: 'lampiran.png', type: 'image/png', body: 'png' },
+  ]) });
   assert.strictEqual(r.status, 201, await r.clone().text());
   const l = await r.json();
   firstId = l.id;
   assert.strictEqual(l.agenda, 'SM/0001/2026');
-  assert.ok(l.file.fileId);
-  const msg = tg.state.messages.get(l.file.messageId);
-  assert.match(msg.caption, /Nomor: 005\/UND\/2026/);
-  assert.match(msg.caption, /#SURAT_MASUK/);
+  assert.strictEqual(l.files.length, 2);
+  assert.strictEqual(l.status, 'baru');
+  assert.strictEqual(l.history[0].aksi, 'dibuat');
+  const msg = tg.state.messages.get(l.files[0].messageId);
+  assert.match(msg.caption, /Agenda: SM\/0001\/2026/);
+});
 
-  const r2 = await req('/api/letters', { method: 'POST', body: letterForm({ jenis: 'keluar', nomor: '010/SK/2026', pihak: 'Kecamatan Sukamaju', perihal: 'Balasan undangan', sifat: 'biasa' }, { name: 'balasan.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', body: 'doc' }) });
-  assert.strictEqual(r2.status, 201);
-  assert.strictEqual((await r2.json()).agenda, 'SK/0001/2026');
+test('nomor surat keluar otomatis sesuai format', async () => {
+  let r = await req('/api/settings', jsonReq('PUT', { kodeInstansi: 'DISDIK', formatNomor: '{no}/{kode}/{instansi}/{bulan}/{tahun}' }));
+  assert.strictEqual(r.status, 200);
+  r = await req('/api/nomor-baru?tanggal=2026-12-05&kode=UND');
+  assert.strictEqual((await r.json()).nomor, '001/UND/DISDIK/XII/2026');
+  r = await req('/api/letters', { method: 'POST', body: letterForm({ jenis: 'keluar', nomor: '', nomorOtomatis: '1', klasifikasi: 'UND', tanggal: '2026-12-05', pihak: 'Kecamatan Sukamaju', perihal: 'Balasan undangan', sifat: 'biasa' }) });
+  assert.strictEqual(r.status, 201, await r.clone().text());
+  const l = await r.json();
+  assert.strictEqual(l.nomor, '001/UND/DISDIK/XII/2026');
+  assert.strictEqual(l.agenda, 'SK/0001/2026');
+  assert.match(tg.state.messages.get(l.files[0].messageId).caption, /Nomor: 001\/UND\/DISDIK\/XII\/2026/);
+  r = await req('/api/nomor-baru?tanggal=2026-12-05&kode=UND');
+  assert.strictEqual((await r.json()).nomor, '002/UND/DISDIK/XII/2026');
 });
 
 test('validasi: berkas dan field wajib', async () => {
-  let r = await req('/api/letters', { method: 'POST', body: letterForm({}, null) });
-  assert.strictEqual(r.status, 400);
-  r = await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '' }) });
-  assert.strictEqual(r.status, 400);
-  r = await req('/api/letters', { method: 'POST', body: letterForm({}, { name: 'virus.exe', type: 'application/octet-stream', body: 'x' }) });
-  assert.strictEqual(r.status, 400);
-  r = await req('/api/letters', { method: 'POST', body: letterForm({}, { name: 'besar.pdf', type: 'application/pdf', body: Buffer.alloc(2 * 1024 * 1024) }) });
+  assert.strictEqual((await req('/api/letters', { method: 'POST', body: letterForm({}, []) })).status, 400);
+  assert.strictEqual((await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '' }) })).status, 400);
+  assert.strictEqual((await req('/api/letters', { method: 'POST', body: letterForm({}, [{ name: 'virus.exe', type: 'application/octet-stream', body: 'x' }]) })).status, 400);
+  const r = await req('/api/letters', { method: 'POST', body: letterForm({}, [{ name: 'besar.pdf', type: 'application/pdf', body: Buffer.alloc(2 * 1024 * 1024) }]) });
   assert.strictEqual(r.status, 400);
   assert.match((await r.json()).error, /1 MB/);
 });
 
 test('pencarian dan filter', async () => {
-  let items = (await (await req('/api/letters?q=undangan')).json()).items;
-  assert.strictEqual(items.length, 2);
-  items = (await (await req('/api/letters?q=koordinasi%20dinas')).json()).items;
-  assert.strictEqual(items.length, 1);
-  items = (await (await req('/api/letters?jenis=keluar')).json()).items;
-  assert.strictEqual(items.length, 1);
-  assert.strictEqual(items[0].nomor, '010/SK/2026');
-  items = (await (await req('/api/letters?dari=2026-12-02')).json()).items;
-  assert.strictEqual(items.length, 0);
+  const get = async (q) => (await (await req(`/api/letters?${q}`)).json()).items;
+  assert.strictEqual((await get('q=undangan')).length, 2);
+  assert.strictEqual((await get('q=koordinasi%20dinas')).length, 1);
+  assert.strictEqual((await get('jenis=keluar')).length, 1);
+  assert.strictEqual((await get('dari=2026-12-02')).length, 1);
+  assert.strictEqual((await get('tenggat=1')).length, 1);
+  assert.strictEqual((await get('status=belum')).length, 2);
 });
 
-test('unduh berkas dari Telegram', async () => {
-  const r = await req(`/api/letters/${firstId}/file`);
-  assert.strictEqual(r.status, 200);
+test('lampiran: unduh, tambah, hapus', async () => {
+  const l = store.get(firstId);
+  let r = await req(`/api/letters/${firstId}/file`);
   assert.strictEqual(await r.text(), '%PDF-1.4 surat');
   assert.match(r.headers.get('content-disposition'), /attachment; filename="undangan.pdf"/);
-  const r2 = await req(`/api/letters/${firstId}/file?inline=1`);
-  assert.match(r2.headers.get('content-disposition'), /^inline/);
+  r = await req(`/api/letters/${firstId}/files/${l.files[1].id}?inline=1`);
+  assert.strictEqual(await r.text(), 'png');
+  assert.match(r.headers.get('content-disposition'), /^inline/);
+
+  const fd = new FormData();
+  fd.append('berkas', new Blob(['foto'], { type: 'image/jpeg' }), 'foto.jpg');
+  r = await req(`/api/letters/${firstId}/files`, { method: 'POST', body: fd });
+  assert.strictEqual(r.status, 200);
+  const after = await r.json();
+  assert.strictEqual(after.files.length, 3);
+  const removed = after.files[1];
+  r = await req(`/api/letters/${firstId}/files/${removed.id}`, { method: 'DELETE' });
+  assert.strictEqual((await r.json()).files.length, 2);
+  assert.ok(!tg.state.messages.has(removed.messageId));
 });
 
-test('ubah surat memperbarui caption di Telegram', async () => {
-  const r = await req(`/api/letters/${firstId}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ perihal: 'Undangan rapat (revisi)', keterangan: 'Disposisi ke Kasubag' }) });
-  assert.strictEqual(r.status, 200);
+test('disposisi: tambah, ubah status, surat otomatis selesai', async () => {
+  let r = await req(`/api/letters/${firstId}/disposisi`, jsonReq('POST', { kepada: 'Kasubag Umum', instruksi: 'Hadiri dan laporkan', batas: localDate() }));
+  assert.strictEqual(r.status, 201);
+  let l = await r.json();
+  assert.strictEqual(l.status, 'diproses');
+  const did = l.disposisi[0].id;
+  assert.strictEqual(store.dueSoon(1).filter((x) => x.jenis === 'disposisi').length, 1);
+  r = await req(`/api/letters/${firstId}/disposisi/${did}`, jsonReq('PUT', { status: 'selesai', catatan: 'Sudah dihadiri' }));
+  l = await r.json();
+  assert.strictEqual(l.disposisi[0].status, 'selesai');
+  assert.strictEqual(l.status, 'selesai');
+  r = await req(`/cetak/disposisi/${firstId}`);
+  const html = await r.text();
+  assert.match(html, /Lembar Disposisi/);
+  assert.match(html, /Kasubag Umum/);
+});
+
+test('ubah surat memperbarui caption dan riwayat', async () => {
+  const r = await req(`/api/letters/${firstId}`, jsonReq('PUT', { perihal: 'Undangan rapat (revisi)', status: 'diproses' }));
   const l = await r.json();
   assert.strictEqual(l.perihal, 'Undangan rapat (revisi)');
-  assert.match(tg.state.messages.get(l.file.messageId).caption, /revisi/);
+  for (const f of l.files) assert.match(tg.state.messages.get(f.messageId).caption, /revisi/);
+  assert.match(l.history.at(-1).detail, /perihal/);
 });
 
-test('ekspor CSV', async () => {
-  const r = await req('/api/letters/export.csv');
+test('pengguna & peran: staf dan pimpinan', async () => {
+  let r = await req('/api/users', jsonReq('POST', { username: 'budi', nama: 'Budi', role: 'staf', password: 'staf123' }));
+  assert.strictEqual(r.status, 201);
+  r = await req('/api/users', jsonReq('POST', { username: 'bos', nama: 'Bu Kepala', role: 'pimpinan', password: 'bos123' }));
+  assert.strictEqual(r.status, 201);
+  assert.strictEqual((await req('/api/users', jsonReq('POST', { username: 'budi', role: 'staf', password: 'xxxxxx' }))).status, 400);
+  await login('budi', 'staf123');
+  await login('bos', 'bos123');
+
+  // Staf bisa menambah surat tapi tidak bisa kelola pengguna.
+  r = await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '007/2026', perihal: 'Dari staf' }) }, 'budi');
+  assert.strictEqual(r.status, 201);
+  const staffLetter = await r.json();
+  assert.strictEqual(staffLetter.createdBy, 'budi');
+  assert.strictEqual((await req('/api/users', {}, 'budi')).status, 403);
+
+  // Pimpinan: tidak bisa menambah/menghapus, bisa disposisi dan ubah status saja.
+  assert.strictEqual((await req('/api/letters', { method: 'POST', body: letterForm() }, 'bos')).status, 403);
+  assert.strictEqual((await req(`/api/letters/${staffLetter.id}`, { method: 'DELETE' }, 'bos')).status, 403);
+  assert.strictEqual((await req(`/api/letters/${staffLetter.id}`, jsonReq('PUT', { perihal: 'x' }), 'bos')).status, 403);
+  assert.strictEqual((await req(`/api/letters/${staffLetter.id}`, jsonReq('PUT', { status: 'diproses' }), 'bos')).status, 200);
+  r = await req(`/api/letters/${staffLetter.id}/disposisi`, jsonReq('POST', { kepada: 'Budi', instruksi: 'Tindak lanjuti' }), 'bos');
+  assert.strictEqual(r.status, 201);
+
+  // Ganti password sendiri.
+  assert.strictEqual((await req('/api/me/password', jsonReq('PUT', { lama: 'salah', baru: 'baru123' }), 'budi')).status, 400);
+  assert.strictEqual((await req('/api/me/password', jsonReq('PUT', { lama: 'staf123', baru: 'baru123' }), 'budi')).status, 200);
+  assert.strictEqual((await login('budi', 'baru123')).status, 200);
+
+  // Admin terakhir tidak bisa diturunkan; pengguna yang dihapus langsung kehilangan akses.
+  assert.strictEqual((await req('/api/users/admin', jsonReq('PUT', { role: 'staf' }))).status, 400);
+  assert.strictEqual((await req('/api/users/bos', { method: 'DELETE' })).status, 200);
+  assert.strictEqual((await req('/api/letters', {}, 'bos')).status, 401);
+});
+
+test('laporan buku agenda dan ekspor CSV', async () => {
+  let r = await req('/cetak/agenda?jenis=masuk&dari=2026-12-01&sampai=2026-12-31');
+  const html = await r.text();
+  assert.match(html, /Buku Agenda Surat Masuk/);
+  assert.match(html, /SM\/0001\/2026/);
+  assert.doesNotMatch(html, /SK\/0001\/2026/);
+  r = await req('/api/letters/export.csv');
   const text = await r.text();
   assert.match(text, /agenda,jenis,nomor/);
-  assert.match(text, /SM\/0001\/2026/);
+  assert.match(text, /Kasubag Umum/);
 });
 
 test('indeks disinkronkan ke Telegram dan bisa dipulihkan di server baru', async () => {
   await store.flush();
-  assert.ok(tg.state.pinned, 'indeks harus disematkan');
-  const pinnedMsg = tg.state.messages.get(tg.state.pinned);
-  assert.strictEqual(pinnedMsg.document.file_name, 'persuratan-index.json');
-
-  // Server baru tanpa cache lokal -> data dipulihkan dari Telegram.
-  const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), 'persuratan-baru-'));
-  const fresh = makeStore(freshDir);
+  assert.strictEqual(tg.state.messages.get(tg.state.pinned).document.file_name, 'persuratan-index.json');
+  const fresh = makeStore(tmp('persuratan-baru-'));
   await fresh.init();
-  assert.strictEqual(fresh.letters.length, 2);
+  assert.strictEqual(fresh.letters.length, store.letters.length);
   assert.strictEqual(fresh.get(firstId).perihal, 'Undangan rapat (revisi)');
-  assert.strictEqual(fresh.counters['masuk-2026'], 1);
   assert.ok(fresh.checkLogin('admin', 'rahasia123'), 'akun ikut dipulihkan dari Telegram');
-  assert.ok(!fresh.checkLogin('admin', 'salah'));
+  assert.ok(fresh.checkLogin('budi', 'baru123'));
+  assert.ok(!fresh.getUser('bos'));
+  assert.strictEqual(fresh.settings.kodeInstansi, 'DISDIK');
 
-  // Sinkron berikutnya mengganti pesan indeks lama (tidak menumpuk).
   const oldIndex = tg.state.pinned;
   await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '006/2026' }) });
   await store.flush();
@@ -147,47 +228,45 @@ test('indeks disinkronkan ke Telegram dan bisa dipulihkan di server baru', async
   assert.ok(!tg.state.messages.has(oldIndex), 'indeks lama dihapus');
 });
 
-test('hapus surat menghapus pesan di Telegram', async () => {
+test('hapus surat menghapus semua berkasnya di Telegram', async () => {
   const l = store.get(firstId);
-  const r = await req(`/api/letters/${firstId}`, { method: 'DELETE' });
-  assert.strictEqual(r.status, 200);
-  assert.ok(!tg.state.messages.has(l.file.messageId));
+  assert.strictEqual((await req(`/api/letters/${firstId}`, { method: 'DELETE' })).status, 200);
+  for (const f of l.files) assert.ok(!tg.state.messages.has(f.messageId));
   assert.strictEqual((await req(`/api/letters/${firstId}`)).status, 404);
 });
 
-test('statistik', async () => {
-  const s = await (await req('/api/stats')).json();
-  assert.strictEqual(s.total, 2);
-  assert.strictEqual(s.keluar, 1);
+test('data versi lama (satu berkas, satu akun) dimigrasi otomatis', () => {
+  const d = LetterStore.normalize({
+    account: { username: 'lama', salt: 'aa', hash: 'bb' },
+    letters: [{ id: 'x', jenis: 'masuk', file: { name: 'a.pdf', fileId: 'f', messageId: 9 } }],
+  });
+  assert.strictEqual(d.users.lama.role, 'admin');
+  assert.strictEqual(d.letters[0].files[0].name, 'a.pdf');
+  assert.deepStrictEqual(d.letters[0].disposisi, []);
+  assert.strictEqual(d.letters[0].status, 'baru');
 });
 
 test('dua perangkat memakai channel yang sama tetap sinkron', async () => {
   const tg2 = await startFakeTelegram(); // channel terpisah dari tes lain
   after(() => tg2.server.close());
-  const a = makeStore(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-a-')), tg2);
-  const b = makeStore(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-b-')), tg2);
+  const a = makeStore(tmp('pc-a-'), tg2);
+  const b = makeStore(tmp('pc-b-'), tg2);
   await a.init(); await b.init();
   const file = (n) => ({ buffer: Buffer.from(n), originalname: `${n}.pdf`, mimetype: 'application/pdf', size: 1 });
   const meta = (nomor) => ({ jenis: 'keluar', nomor, tanggal: '2026-12-10', pihak: 'Y', perihal: 'Sinkron' });
 
-  // A dan B menambah surat hampir bersamaan, sebelum saling melihat.
-  const la = await a.create(meta('A-1'), file('a'));
-  const lb = await b.create(meta('B-1'), file('b'));
+  const la = await a.create(meta('A-1'), [file('a')]);
+  const lb = await b.create(meta('B-1'), [file('b')]);
   await a.flush(); await b.flush();
   await a.refresh({ force: true }); await a.flush();
   await b.refresh({ force: true });
+  for (const s of [a, b]) assert.ok(s.get(la.id) && s.get(lb.id), 'kedua surat ada di kedua perangkat');
 
-  for (const s of [a, b]) {
-    assert.ok(s.get(la.id) && s.get(lb.id), 'kedua surat ada di kedua perangkat');
-  }
-
-  // B mengubah, A melihat perubahannya.
   await b.update(la.id, { perihal: 'Diubah di B' });
   await b.flush();
   await a.refresh({ force: true });
   assert.strictEqual(a.get(la.id).perihal, 'Diubah di B');
 
-  // A menghapus, B tidak memunculkannya lagi.
   await a.remove(lb.id);
   await a.flush();
   await b.refresh({ force: true });
@@ -195,4 +274,20 @@ test('dua perangkat memakai channel yang sama tetap sinkron', async () => {
   await b.update(la.id, { keterangan: 'x' }); await b.flush();
   await a.refresh({ force: true });
   assert.strictEqual(a.get(lb.id), null, 'surat terhapus tidak hidup lagi');
+
+  // Pengguna yang ditambah di A bisa login di B.
+  await a.addUser({ username: 'sari', role: 'staf', password: 'sari123' });
+  await a.flush();
+  await b.refresh({ force: true });
+  assert.ok(b.checkLogin('sari', 'sari123'));
+});
+
+test('pengingat tenggat hanya dikirim sekali per hari', async () => {
+  const { formatReminder } = require('../src/reminders');
+  const r = await req('/api/letters', { method: 'POST', body: letterForm({ nomor: 'T-1', perihal: 'Batas besok', tenggat: addDays(localDate(), 1) }) });
+  assert.strictEqual(r.status, 201);
+  const items = await store.claimReminder('2099-01-01');
+  assert.ok(items.length >= 1);
+  assert.match(formatReminder(items), /Pengingat tenggat/);
+  assert.strictEqual(await store.claimReminder('2099-01-01'), null);
 });

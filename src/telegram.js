@@ -55,6 +55,22 @@ class TelegramClient {
     return this.call('getUpdates', params);
   }
 
+  sendMessage(chatId, text, extra = {}) {
+    return this.call('sendMessage', { chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...extra });
+  }
+
+  copyMessage(chatId, fromChatId, messageId) {
+    return this.call('copyMessage', { chat_id: chatId, from_chat_id: fromChatId, message_id: messageId });
+  }
+
+  answerCallbackQuery(id, text) {
+    return this.call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text } : {}) });
+  }
+
+  setMyCommands(commands) {
+    return this.call('setMyCommands', { commands });
+  }
+
   async sendDocument(chatId, { buffer, filename, mimetype, caption }) {
     const form = new FormData();
     form.append('chat_id', String(chatId));

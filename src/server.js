@@ -6,6 +6,8 @@ const { TelegramClient } = require('./telegram');
 const { LetterStore } = require('./store');
 const { createApp } = require('./app');
 const { createSetupApp } = require('./setup');
+const { startReminders } = require('./reminders');
+const { createBot } = require('./bot');
 
 function openBrowser(url) {
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
@@ -14,17 +16,17 @@ function openBrowser(url) {
 }
 
 async function ensureAccount(store, config) {
-  if (store.account) {
+  if (store.activeUsers().length) {
     if (config.pendingAccount) clearPending(config);
     return;
   }
   if (config.pendingAccount) {
-    await store.mutate(() => { store.account = { ...config.pendingAccount, updatedAt: new Date().toISOString() }; });
+    await store.bootstrapAdmin(config.pendingAccount);
     clearPending(config);
-    console.log(`Akun "${store.account.username}" dibuat dan disimpan di Telegram`);
+    console.log(`Akun admin "${config.pendingAccount.username}" dibuat dan disimpan di Telegram`);
   } else if (config.adminPassword) {
-    await store.setAccount(config.adminUsername, config.adminPassword);
-    console.log(`Akun "${config.adminUsername}" dibuat dari ADMIN_PASSWORD`);
+    await store.bootstrapAdmin({ username: config.adminUsername, password: config.adminPassword });
+    console.log(`Akun admin "${config.adminUsername}" dibuat dari ADMIN_PASSWORD`);
   } else {
     console.warn('Belum ada akun login. Hapus data/pengaturan.json lalu buka ulang aplikasi untuk membuat akun.');
   }
@@ -55,6 +57,11 @@ async function startMain(config) {
   // Ambil perubahan dari perangkat lain secara berkala.
   const timer = setInterval(() => store.refresh({ force: true }).catch(() => {}), 30000);
   timer.unref();
+  startReminders({ store, telegram, chatId: config.chatId });
+  if (config.botEnabled) {
+    createBot({ store, telegram, chatId: config.chatId }).start();
+    console.log(`Bot pencarian aktif: buka @${me.username} di Telegram dan kirim /cari`);
+  }
   return { app: createApp({ store, config }), store };
 }
 

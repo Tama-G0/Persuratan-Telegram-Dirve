@@ -6,13 +6,15 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 
 ## Fitur
 
-- Catat surat masuk & keluar: nomor surat, tanggal, pengirim/tujuan, perihal, klasifikasi, sifat (biasa/penting/segera/rahasia), keterangan/disposisi.
-- Nomor agenda otomatis per tahun (`SM/0001/2026`, `SK/0001/2026`).
-- Unggah berkas surat (PDF, gambar, dokumen Office, TXT, ZIP/RAR) langsung ke channel Telegram.
-- Pencarian dan filter (jenis, sifat, rentang tanggal), pratinjau PDF/gambar, unduh berkas.
-- Ubah dan hapus surat (caption/pesan di Telegram ikut diperbarui/dihapus).
-- Ekspor daftar surat ke CSV (bisa dibuka di Excel).
-- Login admin untuk melindungi arsip.
+- **Surat masuk & keluar**: nomor, tanggal, pengirim/tujuan, perihal, klasifikasi, sifat, tenggat, status (baru, diproses, selesai), dan keterangan. Nomor agenda otomatis per tahun (`SM/0001/2026`, `SK/0001/2026`).
+- **Lampiran lebih dari satu berkas** per surat (maks. 10): PDF, gambar, dokumen Office, TXT, ZIP/RAR. Ada tombol **📷 Foto** untuk memotret surat langsung dari kamera (di HP atau laptop berkamera).
+- **Disposisi**: teruskan surat ke pejabat/bagian dengan instruksi dan batas waktu, catat tindak lanjut, lalu **cetak lembar disposisi**. Bila semua disposisi selesai, surat otomatis berstatus selesai.
+- **Nomor surat keluar otomatis** sesuai format instansi, mis. `{no}/{kode}/{instansi}/{bulan}/{tahun}` → `001/UND/DISDIK/XII/2026` (diatur di **Pengaturan**).
+- **Tenggat & pengingat**: setiap pagi (jam bisa diatur) aplikasi mengirim daftar surat/disposisi yang tenggatnya hari ini, besok, atau sudah lewat ke channel Telegram.
+- **Laporan**: cetak **buku agenda** per periode (bulan ini, bulan lalu, tahun ini, atau rentang bebas), lalu simpan sebagai PDF. Ekspor CSV juga tersedia.
+- **Banyak pengguna & peran**: *Admin* (semua akses, kelola pengguna & pengaturan), *Staf* (catat, ubah, hapus surat, dan disposisi), *Pimpinan* (melihat, mengubah status, dan memberi disposisi). Setiap surat menyimpan **riwayat** siapa melakukan apa.
+- **Bot pencarian di HP**: kirim `/cari undangan`, `/terbaru`, `/surat SM/0001/2026`, atau `/tenggat` ke bot di Telegram, lalu tekan tombol untuk menerima berkasnya. Hanya anggota channel penyimpanan yang bisa memakai bot, dan surat bersifat *rahasia* tidak ditampilkan.
+- Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 
 ## Cara kerja Telegram sebagai basis data
 
@@ -42,7 +44,8 @@ Catatan:
 - Setiap perubahan langsung dikirim ke Telegram. Aplikasi lain memeriksa perubahan setiap 15–30 detik dan daftar surat diperbarui otomatis.
 - Sebelum menyimpan, aplikasi selalu mengambil data terbaru dulu lalu menggabungkannya, sehingga perubahan dari komputer lain tidak tertimpa. Surat yang dihapus dicatat supaya tidak muncul kembali.
 - Bila dua komputer menambah surat pada detik yang hampir sama, kedua surat tetap tersimpan, tetapi nomor agendanya bisa sama. Nomor surat resmi tidak terpengaruh.
-- Akun login (password disimpan dalam bentuk hash scrypt) ikut tersimpan di indeks Telegram.
+- Semua akun pengguna (password disimpan dalam bentuk hash scrypt) dan pengaturan ikut tersimpan di indeks Telegram.
+- Bot pencarian hanya dijalankan oleh satu komputer pada satu waktu (aturan Telegram). Bila beberapa komputer terbuka, salah satu otomatis melayani bot.
 - Berkas surat juga bisa dilihat langsung dari aplikasi Telegram di HP: buka channel penyimpanan dan cari dengan tagar seperti `#SURAT_MASUK`.
 
 ### Versi konsol (opsional)
@@ -90,6 +93,7 @@ Buka <http://localhost:3000>. Jika `.env` belum diisi, halaman pengaturan awal a
 | `SESSION_SECRET` | tidak | String acak panjang untuk menandatangani sesi login. |
 | `PORT` | tidak | Default `3000`. |
 | `MAX_FILE_MB` | tidak | Batas ukuran berkas, default `20`. |
+| `BOT_ENABLED` | tidak | `0` untuk mematikan bot pencarian. Default aktif. |
 | `DATA_DIR` | tidak | Folder cache indeks lokal, default `./data`. |
 
 File `.env` sudah masuk `.gitignore`.
@@ -97,7 +101,6 @@ File `.env` sudah masuk `.gitignore`.
 ## Batasan
 
 - **Ukuran berkas maksimal 20 MB.** Bot API Telegram bisa mengunggah sampai 50 MB, tetapi hanya bisa *mengunduh* berkas sampai 20 MB, sehingga batas default dibuat 20 MB agar semua surat tetap bisa diunduh dari aplikasi.
-- Satu akun login untuk semua perangkat (belum ada manajemen banyak pengguna).
 - Gunakan HTTPS (misalnya lewat reverse proxy) bila aplikasi diakses dari internet.
 
 ## Pengujian
@@ -121,6 +124,9 @@ src/
   config.js    # baca .env / data/pengaturan.json
   setup.js     # halaman pengaturan awal
   static.js    # sajikan antarmuka web (juga dari dalam .exe)
+  bot.js       # bot pencarian Telegram
+  reminders.js # pengingat tenggat harian
+  print.js     # halaman cetak buku agenda & lembar disposisi
 scripts/build-exe.js  # pembuat .exe konsol
 electron/main.js      # aplikasi desktop (jendela sendiri)
 public/        # antarmuka web (HTML, CSS, JS)

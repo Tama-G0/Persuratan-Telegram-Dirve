@@ -10,7 +10,7 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function createAuth({ verify: checkLogin, secret }) {
+function createAuth({ verify: checkLogin, lookup = (u) => u, describe = (u) => u, secret }) {
   const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
 
   function issue(user) {
@@ -72,20 +72,19 @@ function createAuth({ verify: checkLogin, secret }) {
       }
       attempts.delete(ip);
       res.setHeader('Set-Cookie', `${COOKIE}=${issue(user)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
-      res.json({ user });
+      res.json({ user: describe(lookup(user)) });
     },
     logout(req, res) {
       res.setHeader('Set-Cookie', `${COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);
       res.json({ ok: true });
     },
-    me(req, res) {
-      const user = verify(readCookie(req));
-      if (!user) return res.status(401).json({ error: 'Belum login' });
-      res.json({ user });
-    },
+    /** Middleware: hanya untuk pengguna yang login dan masih aktif. */
     require(req, res, next) {
-      const user = verify(readCookie(req));
-      if (!user) return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      const user = lookup(verify(readCookie(req)));
+      if (!user) {
+        if (req.accepts(['json', 'html']) === 'html' && !req.path.startsWith('/api')) return res.redirect('/');
+        return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      }
       req.user = user;
       next();
     },
