@@ -53,7 +53,7 @@ async function main() {
 
   console.log('1/4 Menggabungkan kode (esbuild)');
   require('esbuild').buildSync({
-    entryPoints: [path.join(root, 'src/server.js')],
+    entryPoints: [path.join(root, 'src/cli.js')],
     bundle: true,
     platform: 'node',
     target: 'node22',

@@ -1,7 +1,7 @@
 'use strict';
 const http = require('http');
 const { execFile } = require('child_process');
-const { loadConfig } = require('./config');
+const { loadConfig, readSettings, writeSettings } = require('./config');
 const { TelegramClient } = require('./telegram');
 const { LetterStore } = require('./store');
 const { createApp } = require('./app');
@@ -11,6 +11,31 @@ function openBrowser(url) {
   const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
     : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   execFile(cmd[0], cmd[1], { windowsHide: true }, () => {});
+}
+
+async function ensureAccount(store, config) {
+  if (store.account) {
+    if (config.pendingAccount) clearPending(config);
+    return;
+  }
+  if (config.pendingAccount) {
+    await store.mutate(() => { store.account = { ...config.pendingAccount, updatedAt: new Date().toISOString() }; });
+    clearPending(config);
+    console.log(`Akun "${store.account.username}" dibuat dan disimpan di Telegram`);
+  } else if (config.adminPassword) {
+    await store.setAccount(config.adminUsername, config.adminPassword);
+    console.log(`Akun "${config.adminUsername}" dibuat dari ADMIN_PASSWORD`);
+  } else {
+    console.warn('Belum ada akun login. Hapus data/pengaturan.json lalu buka ulang aplikasi untuk membuat akun.');
+  }
+}
+
+function clearPending(config) {
+  try {
+    const s = readSettings(config.dataDir);
+    delete s.pendingAccount;
+    writeSettings(config.dataDir, s);
+  } catch { /* abaikan */ }
 }
 
 async function startMain(config) {
@@ -26,11 +51,19 @@ async function startMain(config) {
     syncDelayMs: config.indexSyncDelayMs,
   });
   await store.init();
+  await ensureAccount(store, config);
+  // Ambil perubahan dari perangkat lain secara berkala.
+  const timer = setInterval(() => store.refresh({ force: true }).catch(() => {}), 30000);
+  timer.unref();
   return { app: createApp({ store, config }), store };
 }
 
-async function main() {
-  let config = loadConfig();
+/**
+ * Menjalankan server aplikasi. Dipakai oleh mode konsol (.exe / npm start) dan aplikasi desktop.
+ * @returns {Promise<{url: string, shutdown: () => Promise<void>}>}
+ */
+async function start(overrides = {}) {
+  let config = { ...loadConfig(), ...overrides };
   let handler = (req, res) => { res.statusCode = 503; res.end('Sedang memulai...'); };
   let store = null;
 
@@ -38,28 +71,23 @@ async function main() {
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(config.port, config.host, resolve);
-  }).catch((err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`Port ${config.port} sudah dipakai. Mungkin aplikasi sudah terbuka? Membuka browser...`);
-      if (config.openBrowser) openBrowser(`http://localhost:${config.port}`);
-    }
-    throw err;
   });
-  const url = `http://localhost:${config.port}`;
+  const port = server.address().port;
+  const url = `http://localhost:${port}`;
 
   const launch = async () => {
     const r = await startMain(config);
     store = r.store;
     handler = r.app;
-    console.log(`\nAplikasi persuratan siap di ${url}`);
+    console.log(`Aplikasi persuratan siap di ${url}`);
   };
 
   if (config.missing.length) {
-    console.log('Aplikasi belum diatur. Silakan lengkapi pengaturan awal di browser.');
+    console.log('Aplikasi belum diatur. Silakan lengkapi pengaturan awal.');
     handler = createSetupApp({
       config,
       onDone: async () => {
-        config = loadConfig();
+        config = { ...loadConfig(), ...overrides };
         try {
           await launch();
         } catch (err) {
@@ -72,30 +100,23 @@ async function main() {
       await launch();
     } catch (err) {
       console.error(`Gagal terhubung ke Telegram: ${err.message}`);
-      console.error('Periksa koneksi internet, token bot, dan ID channel (data/pengaturan.json atau .env).');
       handler = (req, res) => {
         res.statusCode = 503;
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.end(`Gagal terhubung ke Telegram: ${err.message}\n\nPeriksa koneksi internet, lalu tutup dan buka ulang aplikasi.\nUntuk mengulang pengaturan, hapus file data/pengaturan.json.`);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.end(`<!DOCTYPE html><meta charset="utf-8"><title>Gagal terhubung</title>
+<body style="font-family:system-ui;max-width:560px;margin:60px auto;padding:0 16px;line-height:1.6">
+<h2>Gagal terhubung ke Telegram</h2><p>${String(err.message).replace(/[<>&]/g, '')}</p>
+<p>Periksa koneksi internet, lalu tutup dan buka ulang aplikasi.<br>
+Untuk mengulang pengaturan, hapus file <code>pengaturan.json</code> di folder data aplikasi.</p></body>`);
       };
     }
   }
 
-  console.log(`Buka ${url} di browser. Biarkan jendela ini terbuka selama aplikasi dipakai.`);
-  if (config.openBrowser) openBrowser(url);
-
   const shutdown = async () => {
-    console.log('Menyimpan indeks terakhir ke Telegram...');
     server.close();
     if (store) await store.flush();
-    process.exit(0);
   };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  return { url, port, shutdown, openBrowser: () => openBrowser(url), config };
 }
 
-main().catch((err) => {
-  console.error(`Gagal menjalankan aplikasi: ${err.message}`);
-  // Di Windows, beri waktu membaca pesan sebelum jendela tertutup.
-  setTimeout(() => process.exit(1), require('./config').isSea ? 15000 : 0);
-});
+module.exports = { start, openBrowser };

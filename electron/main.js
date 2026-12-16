@@ -1,0 +1,106 @@
+'use strict';
+/**
+ * Aplikasi desktop: menjalankan server lokal di dalam proses dan menampilkannya
+ * di jendela sendiri (tanpa membuka browser).
+ */
+const path = require('path');
+const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  return;
+}
+
+// Data (pengaturan + cache) disimpan di folder profil pengguna, mis. %APPDATA%\Sistem Persuratan\data
+process.env.DATA_DIR = process.env.DATA_DIR || path.join(app.getPath('userData'), 'data');
+process.env.OPEN_BROWSER = '0';
+
+const { start } = require('../src/server');
+
+let win = null;
+let server = null;
+let quitting = false;
+
+function createWindow(url) {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 820,
+    minHeight: 560,
+    title: 'Sistem Persuratan',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#f4f6fa',
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  win.once('ready-to-show', () => win.show());
+  win.webContents.on('page-title-updated', (e) => e.preventDefault());
+
+  // Tautan luar dibuka di browser bawaan; selain itu tetap di jendela aplikasi.
+  win.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (!target.startsWith(url)) shell.openExternal(target);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, target) => {
+    if (!target.startsWith(url)) { e.preventDefault(); shell.openExternal(target); }
+  });
+
+  win.loadURL(url);
+}
+
+function buildMenu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: 'Aplikasi',
+      submenu: [
+        { label: 'Muat ulang', accelerator: 'F5', click: () => win && win.webContents.reload() },
+        { label: 'Buka folder data', click: () => shell.openPath(process.env.DATA_DIR) },
+        { type: 'separator' },
+        { label: 'Keluar', role: 'quit' },
+      ],
+    },
+    {
+      label: 'Tampilan',
+      submenu: [
+        { role: 'zoomIn', label: 'Perbesar' },
+        { role: 'zoomOut', label: 'Perkecil' },
+        { role: 'resetZoom', label: 'Ukuran normal' },
+        { role: 'togglefullscreen', label: 'Layar penuh' },
+        { type: 'separator' },
+        { role: 'toggleDevTools', label: 'Alat pengembang' },
+      ],
+    },
+  ]));
+}
+
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+app.whenReady().then(async () => {
+  buildMenu();
+  try {
+    // Port 0 = pilih port kosong otomatis; server hanya bisa diakses dari komputer ini.
+    server = await start({ port: Number(process.env.PORT) || 0, host: '127.0.0.1' });
+  } catch (err) {
+    dialog.showErrorBox('Sistem Persuratan', `Aplikasi gagal dijalankan:\n${err.message}`);
+    app.exit(1);
+    return;
+  }
+  createWindow(server.url);
+});
+
+app.on('window-all-closed', () => app.quit());
+
+// Simpan indeks terakhir ke Telegram sebelum keluar.
+app.on('before-quit', (e) => {
+  if (quitting || !server) return;
+  e.preventDefault();
+  quitting = true;
+  const timeout = new Promise((r) => setTimeout(r, 10000));
+  Promise.race([server.shutdown(), timeout]).finally(() => app.quit());
+});

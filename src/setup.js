@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { TelegramClient } = require('./telegram');
 const { serveStatic } = require('./static');
 const { readSettings, writeSettings } = require('./config');
+const { readRemoteIndex } = require('./store');
 
 const NEEDED_RIGHTS = [
   ['can_post_messages', 'Kirim pesan'],
@@ -42,7 +43,18 @@ async function checkTelegram({ botToken, chatId, apiBase }) {
       throw Object.assign(new Error(`Bot perlu izin admin: ${lacking.join(', ')}.`), { status: 400 });
     }
   }
-  return { bot: me.username, chat: chat.title || String(chat.id), type: chat.type };
+  // Cek apakah channel ini sudah berisi data dari perangkat lain.
+  let existing = null;
+  try {
+    const remote = await readRemoteIndex(tg, chatId);
+    if (remote) {
+      existing = {
+        letters: (remote.data.letters || []).length,
+        account: remote.data.account ? remote.data.account.username : null,
+      };
+    }
+  } catch { /* abaikan: dianggap channel baru */ }
+  return { bot: me.username, chat: chat.title || String(chat.id), type: chat.type, existing };
 }
 
 /**
@@ -101,21 +113,26 @@ function createSetupApp({ config, onDone }) {
     const adminUsername = String(b.adminUsername || 'admin').trim() || 'admin';
     const adminPassword = String(b.adminPassword || '');
     if (!botToken || !chatId) return res.status(400).json({ error: 'Token bot dan channel wajib diisi' });
-    if (adminPassword.length < 6) return res.status(400).json({ error: 'Password minimal 6 karakter' });
     let info;
     try {
       info = await checkTelegram({ botToken, chatId, apiBase: config.apiBase });
     } catch (e) {
       return res.status(e.status || 500).json({ error: e.message });
     }
+    const hasAccount = !!(info.existing && info.existing.account);
+    if (!hasAccount && adminPassword.length < 6) return res.status(400).json({ error: 'Password minimal 6 karakter' });
     const settings = {
       ...readSettings(config.dataDir),
       botToken,
       chatId,
-      adminUsername,
-      adminPassword,
       sessionSecret: config.sessionSecret || crypto.randomBytes(32).toString('hex'),
     };
+    delete settings.adminPassword;
+    if (!hasAccount) {
+      // Password tidak disimpan apa adanya; akun dibuat di indeks Telegram saat aplikasi mulai.
+      const salt = crypto.randomBytes(16).toString('hex');
+      settings.pendingAccount = { username: adminUsername, salt, hash: crypto.scryptSync(adminPassword, salt, 32).toString('hex') };
+    }
     writeSettings(config.dataDir, settings);
     res.json({ ok: true, ...info });
     setImmediate(() => onDone(settings));

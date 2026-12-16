@@ -10,8 +10,7 @@ const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar
 function createApp({ store, config }) {
   const app = express();
   const auth = createAuth({
-    username: config.adminUsername,
-    password: config.adminPassword,
+    verify: (u, p) => (store.checkLogin(u, p) ? store.account.username : null),
     secret: config.sessionSecret,
   });
   const upload = multer({
@@ -47,7 +46,11 @@ function createApp({ store, config }) {
 
   api.use(auth.require);
 
-  api.get('/stats', (req, res) => res.json(store.stats()));
+  // Statistik juga dipakai antarmuka untuk mendeteksi perubahan dari perangkat lain.
+  api.get('/stats', async (req, res) => {
+    await store.refresh().catch(() => {});
+    res.json(store.stats());
+  });
 
   api.get('/letters', (req, res) => {
     const { q, jenis, sifat, dari, sampai, klasifikasi } = req.query;

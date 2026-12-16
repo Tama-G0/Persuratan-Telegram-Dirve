@@ -49,6 +49,7 @@ function loadConfig(env = process.env) {
     adminUsername: env.ADMIN_USERNAME || file.adminUsername || 'admin',
     adminPassword: env.ADMIN_PASSWORD || file.adminPassword || '',
     sessionSecret: env.SESSION_SECRET || file.sessionSecret || '',
+    pendingAccount: file.pendingAccount || null,
     port: Number(env.PORT) || Number(file.port) || 3000,
     host: env.HOST || file.host || (isSea ? '127.0.0.1' : '0.0.0.0'),
     maxFileMb: Number(env.MAX_FILE_MB) || 20,
@@ -67,7 +68,6 @@ function loadConfig(env = process.env) {
   const missing = [];
   if (!cfg.botToken) missing.push('TELEGRAM_BOT_TOKEN');
   if (!cfg.chatId) missing.push('TELEGRAM_CHAT_ID');
-  if (!cfg.adminPassword) missing.push('ADMIN_PASSWORD');
   cfg.missing = missing;
   return cfg;
 }

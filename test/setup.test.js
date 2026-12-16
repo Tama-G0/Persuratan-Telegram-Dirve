@@ -30,6 +30,7 @@ test('pengaturan awal: cari channel, validasi, dan simpan', async (t) => {
   assert.ok(done);
   const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'pengaturan.json'), 'utf8'));
   assert.strictEqual(saved.chatId, '-100');
-  assert.strictEqual(saved.adminUsername, 'tu');
+  assert.strictEqual(saved.pendingAccount.username, 'tu');
+  assert.ok(!JSON.stringify(saved).includes('rahasia1'), 'password tidak disimpan apa adanya');
   assert.ok(saved.sessionSecret.length >= 32);
 });

@@ -12,12 +12,10 @@ const { createApp } = require('../src/app');
 let tg, server, base, cookie, store, dataDir;
 const silent = { info() {}, warn() {}, error() {} };
 
-const config = {
-  adminUsername: 'admin', adminPassword: 'rahasia123', sessionSecret: 'x'.repeat(32), maxFileMb: 1,
-};
+const config = { sessionSecret: 'x'.repeat(32), maxFileMb: 1 };
 
-function makeStore(dir) {
-  const telegram = new TelegramClient({ token: tg.token, apiBase: tg.base });
+function makeStore(dir, server = tg) {
+  const telegram = new TelegramClient({ token: server.token, apiBase: server.base });
   return new LetterStore({ telegram, chatId: '-100', dataDir: dir, syncDelayMs: 50, logger: silent });
 }
 
@@ -38,6 +36,7 @@ before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'persuratan-'));
   store = makeStore(dataDir);
   await store.init();
+  await store.setAccount('admin', 'rahasia123');
   const app = createApp({ store, config });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
@@ -137,6 +136,8 @@ test('indeks disinkronkan ke Telegram dan bisa dipulihkan di server baru', async
   assert.strictEqual(fresh.letters.length, 2);
   assert.strictEqual(fresh.get(firstId).perihal, 'Undangan rapat (revisi)');
   assert.strictEqual(fresh.counters['masuk-2026'], 1);
+  assert.ok(fresh.checkLogin('admin', 'rahasia123'), 'akun ikut dipulihkan dari Telegram');
+  assert.ok(!fresh.checkLogin('admin', 'salah'));
 
   // Sinkron berikutnya mengganti pesan indeks lama (tidak menumpuk).
   const oldIndex = tg.state.pinned;
@@ -158,4 +159,40 @@ test('statistik', async () => {
   const s = await (await req('/api/stats')).json();
   assert.strictEqual(s.total, 2);
   assert.strictEqual(s.keluar, 1);
+});
+
+test('dua perangkat memakai channel yang sama tetap sinkron', async () => {
+  const tg2 = await startFakeTelegram(); // channel terpisah dari tes lain
+  after(() => tg2.server.close());
+  const a = makeStore(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-a-')), tg2);
+  const b = makeStore(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-b-')), tg2);
+  await a.init(); await b.init();
+  const file = (n) => ({ buffer: Buffer.from(n), originalname: `${n}.pdf`, mimetype: 'application/pdf', size: 1 });
+  const meta = (nomor) => ({ jenis: 'keluar', nomor, tanggal: '2026-12-10', pihak: 'Y', perihal: 'Sinkron' });
+
+  // A dan B menambah surat hampir bersamaan, sebelum saling melihat.
+  const la = await a.create(meta('A-1'), file('a'));
+  const lb = await b.create(meta('B-1'), file('b'));
+  await a.flush(); await b.flush();
+  await a.refresh({ force: true }); await a.flush();
+  await b.refresh({ force: true });
+
+  for (const s of [a, b]) {
+    assert.ok(s.get(la.id) && s.get(lb.id), 'kedua surat ada di kedua perangkat');
+  }
+
+  // B mengubah, A melihat perubahannya.
+  await b.update(la.id, { perihal: 'Diubah di B' });
+  await b.flush();
+  await a.refresh({ force: true });
+  assert.strictEqual(a.get(la.id).perihal, 'Diubah di B');
+
+  // A menghapus, B tidak memunculkannya lagi.
+  await a.remove(lb.id);
+  await a.flush();
+  await b.refresh({ force: true });
+  assert.strictEqual(b.get(lb.id), null);
+  await b.update(la.id, { keterangan: 'x' }); await b.flush();
+  await a.refresh({ force: true });
+  assert.strictEqual(a.get(lb.id), null, 'surat terhapus tidak hidup lagi');
 });

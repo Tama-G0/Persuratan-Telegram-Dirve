@@ -28,7 +28,7 @@
         $('#find-msg').textContent = 'Pilih channel penyimpanan:';
         $('#chat-list').innerHTML = chats.map((c) => `
           <label class="chat-item"><input type="radio" name="pick" value="${esc(c.id)}"> <b>${esc(c.title)}</b> <span class="muted">${esc(c.type)} · ${esc(c.id)}</span></label>`).join('');
-        if (chats.length === 1) { form.chatId.value = chats[0].id; $('#chat-list input').checked = true; }
+        if (chats.length === 1) { form.chatId.value = chats[0].id; $('#chat-list input').checked = true; form.chatId.dispatchEvent(new Event('input')); }
       }
     } catch (e) {
       $('#find-msg').textContent = e.message;
@@ -36,12 +36,32 @@
   });
   $('#chat-list').addEventListener('change', (e) => { if (e.target.name === 'pick') form.chatId.value = e.target.value; });
 
+  // Channel yang sudah dipakai komputer lain: tidak perlu membuat akun baru.
+  function showExisting(ex) {
+    const has = !!(ex && ex.account);
+    $('#account-step').classList.toggle('hidden', has);
+    $('#existing-step').classList.toggle('hidden', !has);
+    form.adminPassword.required = !has;
+    form.adminUsername.required = !has;
+    if (has) $('#existing-msg').innerHTML = `Channel ini sudah berisi <b>${ex.letters} surat</b> dari perangkat lain. Setelah disimpan, login dengan akun <b>${esc(ex.account)}</b> yang sudah ada.`;
+  }
+  let checkTimer;
+  form.chatId.addEventListener('input', () => {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(() => {
+      const d = data();
+      if (d.botToken && d.chatId) post('/api/setup/test', { botToken: d.botToken, chatId: d.chatId }).then((r) => showExisting(r.existing)).catch(() => showExisting(null));
+    }, 600);
+  });
+  $('#chat-list').addEventListener('change', () => form.chatId.dispatchEvent(new Event('input')));
+
   $('#test-btn').addEventListener('click', async () => {
     const btn = $('#test-btn'); btn.disabled = true; err(); ok('Menguji…');
     try {
       const d = data();
       const r = await post('/api/setup/test', { botToken: d.botToken, chatId: d.chatId });
       ok(r.chat ? `Berhasil: bot @${r.bot} siap menyimpan surat di "${r.chat}".` : `Token valid (bot @${r.bot}). Sekarang isi ID channel.`);
+      showExisting(r.existing);
     } catch (e) { err(e.message); } finally { btn.disabled = false; }
   });
 

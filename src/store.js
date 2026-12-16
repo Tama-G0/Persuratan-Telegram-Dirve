@@ -17,7 +17,7 @@ const SIFAT = ['biasa', 'penting', 'segera', 'rahasia'];
  *  - Salinan indeks juga disimpan di disk lokal sebagai cache.
  */
 class LetterStore {
-  constructor({ telegram, chatId, dataDir, syncDelayMs = 3000, logger = console }) {
+  constructor({ telegram, chatId, dataDir, syncDelayMs = 1000, refreshMinMs = 10000, logger = console }) {
     this.tg = telegram;
     this.chatId = chatId;
     this.dataDir = dataDir;
@@ -25,7 +25,13 @@ class LetterStore {
     this.syncDelayMs = syncDelayMs;
     this.log = logger;
     this.letters = [];
+    this.deleted = {}; // { id: waktu dihapus }
     this.counters = {}; // { "masuk-2026": 12 }
+    this.account = null; // { username, salt, hash, updatedAt }
+    this.refreshMinMs = refreshMinMs;
+    this._lastRefresh = 0;
+    this._refreshing = null;
+    this._mutateChain = Promise.resolve();
     this.indexMessageId = null;
     this.updatedAt = null;
     this._syncTimer = null;
@@ -34,82 +40,131 @@ class LetterStore {
     this.lastSync = { at: null, ok: null, error: null };
   }
 
-  // ---------- muat & simpan ----------
+  // ---------- muat, gabung & sinkron ----------
 
   async init() {
     await fs.mkdir(this.dataDir, { recursive: true });
     const local = await this._readLocal();
-    let remote = null;
+    if (local) {
+      this._apply(local.data);
+      this.indexMessageId = local.messageId;
+      if (local.data._pending) { this._dirty = true; this.scheduleSync(0); }
+    }
     try {
-      remote = await this._readRemote();
+      await this.refresh({ force: true });
     } catch (err) {
       this.log.warn(`[store] Gagal membaca indeks dari Telegram: ${err.message}`);
     }
-    // Pakai versi yang paling baru.
-    const pick = [local, remote]
-      .filter(Boolean)
-      .sort((a, b) => String(b.data.updatedAt || '').localeCompare(String(a.data.updatedAt || '')))[0];
-    if (pick) {
-      this._apply(pick.data);
-      // Pesan indeks yang sedang disematkan di Telegram selalu jadi acuan untuk dihapus saat sinkron berikutnya.
-      this.indexMessageId = (remote && remote.messageId) || (local && local.messageId) || null;
-      this.log.info(`[store] Indeks dimuat dari ${pick.source}: ${this.letters.length} surat`);
-      if (pick.source === 'lokal' && (!remote || remote.data.updatedAt !== pick.data.updatedAt)) {
-        this._dirty = true;
-        this.scheduleSync(0);
-      }
-    } else {
-      this.log.info('[store] Belum ada indeks, mulai dari kosong');
-    }
+    this.log.info(`[store] Indeks dimuat: ${this.letters.length} surat`);
   }
 
   _apply(data) {
     this.letters = Array.isArray(data.letters) ? data.letters : [];
+    this.deleted = data.deleted || {};
     this.counters = data.counters || {};
+    this.account = data.account || null;
     this.updatedAt = data.updatedAt || null;
   }
 
   _serialize() {
     return {
       app: 'persuratan-telegram-drive',
-      version: 1,
+      version: 2,
       updatedAt: this.updatedAt,
       counters: this.counters,
+      account: this.account,
+      deleted: this.deleted,
       letters: this.letters,
     };
+  }
+
+  _fingerprint(data) {
+    const d = data || this._serialize();
+    return JSON.stringify([d.letters || [], d.deleted || {}, d.counters || {}, d.account || null]);
+  }
+
+  /**
+   * Menggabungkan indeks dari perangkat lain ke data lokal.
+   * Per surat dipakai versi dengan updatedAt terbaru; surat yang dihapus dicatat
+   * sebagai "deleted" supaya tidak muncul kembali.
+   */
+  _merge(remote) {
+    const deleted = { ...(remote.deleted || {}) };
+    for (const [id, at] of Object.entries(this.deleted)) if (!deleted[id] || deleted[id] < at) deleted[id] = at;
+    const byId = new Map();
+    for (const l of [...(remote.letters || []), ...this.letters]) {
+      const cur = byId.get(l.id);
+      if (!cur || (l.updatedAt || '') > (cur.updatedAt || '')) byId.set(l.id, l);
+    }
+    const letters = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
+    const counters = { ...(remote.counters || {}) };
+    for (const [k, v] of Object.entries(this.counters)) counters[k] = Math.max(counters[k] || 0, v);
+    const accounts = [remote.account, this.account].filter(Boolean)
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    this.letters = letters;
+    this.deleted = deleted;
+    this.counters = counters;
+    this.account = accounts[0] || null;
+    if ((remote.updatedAt || '') > (this.updatedAt || '')) this.updatedAt = remote.updatedAt;
+  }
+
+  /** Membaca indeks terbaru dari Telegram bila ada perubahan dari perangkat lain. */
+  refresh({ force = false } = {}) {
+    if (!force && Date.now() - this._lastRefresh < this.refreshMinMs) return Promise.resolve(false);
+    if (this._refreshing) return this._refreshing;
+    this._refreshing = (async () => {
+      try {
+        this._lastRefresh = Date.now();
+        const remote = await readRemoteIndex(this.tg, this.chatId, this.indexMessageId);
+        if (!remote) {
+          if (this.letters.length || this.account) { this._dirty = true; this.scheduleSync(0); }
+          return false;
+        }
+        if (remote.unchanged) return false;
+        const before = this._fingerprint();
+        this._merge(remote.data);
+        this.indexMessageId = remote.messageId;
+        // Ada data lokal yang belum ada di Telegram -> unggah ulang.
+        if (this._fingerprint() !== this._fingerprint(remote.data)) { this._dirty = true; this.scheduleSync(0); }
+        await this._writeLocal();
+        return this._fingerprint() !== before;
+      } finally {
+        this._refreshing = null;
+      }
+    })();
+    return this._refreshing;
   }
 
   async _readLocal() {
     try {
       const raw = await fs.readFile(this.cachePath, 'utf8');
       const data = JSON.parse(raw);
-      return { source: 'lokal', data, messageId: data._indexMessageId || null };
+      return { data, messageId: data._indexMessageId || null };
     } catch {
       return null;
     }
   }
 
-  async _readRemote() {
-    const chat = await this.tg.getChat(this.chatId);
-    const pinned = chat.pinned_message;
-    if (!pinned || !pinned.document || pinned.document.file_name !== INDEX_FILENAME) return null;
-    const res = await this.tg.fetchFile(pinned.document.file_id);
-    const data = JSON.parse(await res.text());
-    return { source: 'Telegram', data, messageId: pinned.message_id };
-  }
-
   async _writeLocal() {
-    const data = { ...this._serialize(), _indexMessageId: this.indexMessageId };
+    const data = { ...this._serialize(), _indexMessageId: this.indexMessageId, _pending: this._dirty };
     const tmp = `${this.cachePath}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(data, null, 2));
     await fs.rename(tmp, this.cachePath);
   }
 
-  async _touch() {
-    this.updatedAt = new Date().toISOString();
-    this._dirty = true;
-    await this._writeLocal();
-    this.scheduleSync();
+  /** Menjalankan perubahan secara berurutan, setelah mengambil data terbaru dari Telegram. */
+  mutate(fn) {
+    const run = this._mutateChain.then(async () => {
+      await this.refresh({ force: true }).catch((e) => this.log.warn(`[store] Gagal mengambil data terbaru: ${e.message}`));
+      const result = await fn(); // bila fn melempar error, tidak ada yang disimpan
+      this.updatedAt = new Date().toISOString();
+      this._dirty = true;
+      await this._writeLocal();
+      this.scheduleSync();
+      return result;
+    });
+    this._mutateChain = run.catch(() => {});
+    return run;
   }
 
   scheduleSync(delay = this.syncDelayMs) {
@@ -132,8 +187,14 @@ class LetterStore {
   async _doSync() {
     if (!this._dirty) return;
     this._dirty = false;
-    const previous = this.indexMessageId;
     try {
+      // Gabungkan dulu perubahan perangkat lain agar tidak tertimpa.
+      const remote = await readRemoteIndex(this.tg, this.chatId, this.indexMessageId);
+      if (remote && !remote.unchanged) {
+        this._merge(remote.data);
+        this.indexMessageId = remote.messageId;
+      }
+      const previous = this.indexMessageId;
       const buffer = Buffer.from(JSON.stringify(this._serialize()));
       const msg = await this.tg.sendDocument(this.chatId, {
         buffer,
@@ -143,6 +204,12 @@ class LetterStore {
       });
       this.indexMessageId = msg.message_id;
       await this.tg.pinChatMessage(this.chatId, msg.message_id);
+      // Bila perangkat lain menyematkan indeksnya tepat setelah kita, gabungkan lagi di putaran berikutnya.
+      const check = await this.tg.getChat(this.chatId).catch(() => null);
+      if (check && check.pinned_message && check.pinned_message.message_id !== msg.message_id) {
+        this._lastRefresh = 0;
+        setTimeout(() => this.refresh({ force: true }).catch(() => {}), 200).unref();
+      }
       if (previous && previous !== msg.message_id) {
         await this.tg.deleteMessage(this.chatId, previous).catch((e) =>
           this.log.warn(`[store] Gagal menghapus indeks lama: ${e.message}`));
@@ -155,6 +222,23 @@ class LetterStore {
       this.log.error(`[store] Sinkronisasi indeks ke Telegram gagal: ${err.message}`);
       this.scheduleSync(Math.max(this.syncDelayMs, 30000));
     }
+  }
+
+  // ---------- akun login ----------
+
+  setAccount(username, password) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(password, salt, 32).toString('hex');
+    return this.mutate(() => { this.account = { username, salt, hash, updatedAt: new Date().toISOString() }; });
+  }
+
+  checkLogin(username, password) {
+    const a = this.account;
+    if (!a) return false;
+    const hash = crypto.scryptSync(String(password), a.salt, 32);
+    const okHash = crypto.timingSafeEqual(hash, Buffer.from(a.hash, 'hex'));
+    const okUser = String(username).toLowerCase() === a.username.toLowerCase();
+    return okHash && okUser;
   }
 
   // ---------- operasi surat ----------
@@ -200,6 +284,7 @@ class LetterStore {
     }
     s.lastSync = this.lastSync;
     s.pendingSync = this._dirty;
+    s.version = this.updatedAt;
     return s;
   }
 
@@ -207,10 +292,9 @@ class LetterStore {
     const meta = validate(input);
     if (!file) throw httpError(400, 'Berkas surat wajib diunggah');
     const id = crypto.randomUUID();
-    const agenda = this._nextAgenda(meta.jenis, meta.tanggal);
     const letter = {
       id,
-      agenda,
+      agenda: '(baru)',
       ...meta,
       file: null,
       createdAt: new Date().toISOString(),
@@ -232,29 +316,42 @@ class LetterStore {
       fileUniqueId: doc.file_unique_id,
       messageId: msg.message_id,
     };
-    this.letters.push(letter);
-    await this._touch();
+    // Nomor agenda diambil setelah data terbaru dari perangkat lain digabung.
+    await this.mutate(() => {
+      letter.agenda = this._nextAgenda(meta.jenis, meta.tanggal);
+      this.letters.push(letter);
+    });
+    await this._updateCaption(letter);
     return letter;
   }
 
   async update(id, input) {
-    const letter = this.get(id);
-    if (!letter) throw httpError(404, 'Surat tidak ditemukan');
-    const meta = validate({ ...letter, ...input });
-    Object.assign(letter, meta, { updatedAt: new Date().toISOString() });
-    if (letter.file && letter.file.messageId) {
-      await this.tg.editMessageCaption(this.chatId, letter.file.messageId, caption(letter)).catch((e) => {
-        if (!/not modified/i.test(e.message)) this.log.warn(`[store] Gagal memperbarui caption: ${e.message}`);
-      });
-    }
-    await this._touch();
+    const letter = await this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const meta = validate({ ...l, ...input });
+      Object.assign(l, meta, { updatedAt: new Date().toISOString() });
+      return l;
+    });
+    await this._updateCaption(letter);
     return letter;
   }
 
+  async _updateCaption(letter) {
+    if (!letter.file || !letter.file.messageId) return;
+    await this.tg.editMessageCaption(this.chatId, letter.file.messageId, caption(letter)).catch((e) => {
+      if (!/not modified/i.test(e.message)) this.log.warn(`[store] Gagal memperbarui caption: ${e.message}`);
+    });
+  }
+
   async remove(id) {
-    const idx = this.letters.findIndex((l) => l.id === id);
-    if (idx === -1) throw httpError(404, 'Surat tidak ditemukan');
-    const [letter] = this.letters.splice(idx, 1);
+    const letter = await this.mutate(() => {
+      const idx = this.letters.findIndex((l) => l.id === id);
+      if (idx === -1) throw httpError(404, 'Surat tidak ditemukan');
+      const [l] = this.letters.splice(idx, 1);
+      this.deleted[id] = new Date().toISOString();
+      return l;
+    });
     let warning = null;
     if (letter.file && letter.file.messageId) {
       await this.tg.deleteMessage(this.chatId, letter.file.messageId).catch((e) => {
@@ -262,7 +359,6 @@ class LetterStore {
         this.log.warn(`[store] ${warning}`);
       });
     }
-    await this._touch();
     return { letter, warning };
   }
 
@@ -272,6 +368,17 @@ class LetterStore {
     const res = await this.tg.fetchFile(letter.file.fileId);
     return { letter, res };
   }
+}
+
+/** Membaca indeks yang disematkan. Bila messageId sama dengan knownMessageId, isi berkas tidak diunduh ulang. */
+async function readRemoteIndex(tg, chatId, knownMessageId = null) {
+  const chat = await tg.getChat(chatId);
+  const pinned = chat.pinned_message;
+  if (!pinned || !pinned.document || pinned.document.file_name !== INDEX_FILENAME) return null;
+  if (knownMessageId && pinned.message_id === knownMessageId) return { unchanged: true, messageId: pinned.message_id };
+  const res = await tg.fetchFile(pinned.document.file_id);
+  const data = JSON.parse(await res.text());
+  return { data, messageId: pinned.message_id };
 }
 
 function httpError(status, message) {
@@ -323,4 +430,4 @@ function caption(l) {
   return lines.join('\n').slice(0, 1024);
 }
 
-module.exports = { LetterStore, validate, caption, INDEX_FILENAME, httpError };
+module.exports = { LetterStore, validate, caption, readRemoteIndex, INDEX_FILENAME, httpError };

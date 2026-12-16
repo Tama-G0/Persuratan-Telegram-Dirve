@@ -7,7 +7,7 @@
   const fmtDate = (d) => { if (!d) return '-'; const [y, m, dd] = d.split('-'); return `${Number(dd)} ${BULAN[Number(m) - 1]} ${y}`; };
   const fmtSize = (b) => !b ? '-' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
 
-  const state = { jenis: '', items: [], current: null, editing: null };
+  const state = { jenis: '', items: [], current: null, editing: null, version: null, statsTimer: null };
 
   async function api(path, opts = {}) {
     const res = await fetch(`/api${path}`, { credentials: 'same-origin', ...opts });
@@ -81,7 +81,11 @@
     } else {
       el.textContent = '✓ Tersimpan di Telegram'; el.title = s.lastSync && s.lastSync.at ? `Sinkron terakhir: ${new Date(s.lastSync.at).toLocaleString('id-ID')}` : ''; el.className = 'sync';
     }
-    if (s.pendingSync) setTimeout(() => loadStats().catch(() => {}), 4000);
+    // Perubahan dari perangkat lain: muat ulang daftar.
+    if (state.version && s.version !== state.version && !document.querySelector('dialog[open]')) loadLetters().catch(() => {});
+    state.version = s.version;
+    clearTimeout(state.statsTimer);
+    state.statsTimer = setTimeout(() => { if (!$('#app-view').classList.contains('hidden')) loadStats().catch(() => {}); }, s.pendingSync ? 3000 : 15000);
   }
 
   function renderTable() {

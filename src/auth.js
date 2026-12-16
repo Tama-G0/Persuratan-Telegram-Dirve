@@ -10,7 +10,7 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function createAuth({ username, password, secret }) {
+function createAuth({ verify: checkLogin, secret }) {
   const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
 
   function issue(user) {
@@ -65,13 +65,14 @@ function createAuth({ username, password, secret }) {
       const ip = req.ip;
       if (tooMany(ip)) return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' });
       const { username: u, password: p } = req.body || {};
-      if (!safeEqual(u || '', username) || !safeEqual(p || '', password)) {
+      const user = checkLogin(String(u || ''), String(p || ''));
+      if (!user) {
         fail(ip);
         return res.status(401).json({ error: 'Username atau password salah' });
       }
       attempts.delete(ip);
-      res.setHeader('Set-Cookie', `${COOKIE}=${issue(username)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
-      res.json({ user: username });
+      res.setHeader('Set-Cookie', `${COOKIE}=${issue(user)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
+      res.json({ user });
     },
     logout(req, res) {
       res.setHeader('Set-Cookie', `${COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);

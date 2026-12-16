@@ -23,20 +23,39 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 
 > ⚠️ Jangan hapus atau lepas sematan pesan `persuratan-index.json` di channel. Jika terlanjur, jalankan ulang aplikasi di komputer yang masih punya folder `data/`, lalu indeks akan diunggah ulang otomatis.
 
-## Versi siap pakai (.exe untuk Windows)
+## Aplikasi desktop Windows (tanpa browser)
 
-1. Unduh `SistemPersuratan.exe` (dari halaman **Releases**, atau dari tab **Actions** → build terakhir → *Artifacts*).
-2. Taruh di folder sendiri, misalnya `C:\SistemPersuratan\`, lalu klik dua kali.
-3. Browser terbuka otomatis ke halaman **Pengaturan Awal**. Isi token bot, pilih channel (tombol *Cari channel* mendeteksi otomatis), dan buat password login.
-4. Selesai. Selanjutnya cukup buka `SistemPersuratan.exe`, lalu login.
+Aplikasi berjalan di jendelanya sendiri. Data tetap online di Telegram, jadi bisa dipakai dari banyak komputer sekaligus.
+
+1. Unduh dari tab **Actions** (build terakhir → *Artifacts* → `SistemPersuratan-Windows`) atau dari halaman **Releases**:
+   - `SistemPersuratan-Setup-x.y.z.exe`: installer, membuat shortcut di Desktop dan Start Menu.
+   - `SistemPersuratan-Portable-x.y.z.exe`: langsung jalan tanpa instalasi (cocok untuk flashdisk).
+2. Buka aplikasinya. Di komputer pertama, isi **Pengaturan Awal**: token bot, pilih channel (tombol *Cari channel* mendeteksi otomatis), dan buat akun login.
+3. Di komputer lain, pasang aplikasi yang sama lalu isi token bot dan channel yang sama. Aplikasi akan mendeteksi data yang sudah ada, jadi cukup login dengan akun yang sama.
 
 Catatan:
-- Biarkan jendela hitam (konsol) tetap terbuka selama aplikasi dipakai. Tutup jendela itu untuk keluar.
-- Pengaturan dan cache disimpan di folder `data\` di samping `.exe`. File `data\pengaturan.json` berisi token bot, jadi jangan dibagikan. Untuk mengulang pengaturan, hapus file itu.
-- Windows SmartScreen mungkin memperingatkan karena `.exe` belum ditandatangani. Klik **More info → Run anyway**.
-- Secara default aplikasi hanya bisa dibuka dari komputer itu sendiri (`localhost`). Agar bisa dibuka dari komputer lain di jaringan kantor, tambahkan `"host": "0.0.0.0"` di `data\pengaturan.json`.
+- Pengaturan dan cache disimpan di `%APPDATA%\Sistem Persuratan\data` (menu **Aplikasi → Buka folder data**). File `pengaturan.json` berisi token bot, jadi jangan dibagikan. Untuk mengulang pengaturan, hapus file itu.
+- Windows SmartScreen mungkin memperingatkan karena aplikasi belum ditandatangani. Klik **More info → Run anyway**.
 
-Membuat `.exe` sendiri: `npm install` lalu `npm run build:exe` (hasilnya di `dist/`). Bisa dijalankan di Windows maupun Linux/macOS.
+### Sinkron antar-perangkat
+
+- Setiap perubahan langsung dikirim ke Telegram. Aplikasi lain memeriksa perubahan setiap 15–30 detik dan daftar surat diperbarui otomatis.
+- Sebelum menyimpan, aplikasi selalu mengambil data terbaru dulu lalu menggabungkannya, sehingga perubahan dari komputer lain tidak tertimpa. Surat yang dihapus dicatat supaya tidak muncul kembali.
+- Bila dua komputer menambah surat pada detik yang hampir sama, kedua surat tetap tersimpan, tetapi nomor agendanya bisa sama. Nomor surat resmi tidak terpengaruh.
+- Akun login (password disimpan dalam bentuk hash scrypt) ikut tersimpan di indeks Telegram.
+- Berkas surat juga bisa dilihat langsung dari aplikasi Telegram di HP: buka channel penyimpanan dan cari dengan tagar seperti `#SURAT_MASUK`.
+
+### Versi konsol (opsional)
+
+`npm run build:exe` membuat `dist/SistemPersuratan.exe` tunggal yang membuka antarmuka di browser. Cocok dijadikan server di jaringan kantor (tambahkan `"host": "0.0.0.0"` di `data/pengaturan.json`).
+
+### Membuat installer sendiri
+
+```bash
+npm install
+npm run dist:win     # di Windows -> release/SistemPersuratan-Setup-*.exe dan -Portable-*.exe
+npm run desktop      # menjalankan aplikasi desktop dari kode sumber
+```
 
 ## Menjalankan dari kode sumber
 
@@ -67,7 +86,7 @@ Buka <http://localhost:3000>. Jika `.env` belum diisi, halaman pengaturan awal a
 | `TELEGRAM_BOT_TOKEN` | ya | Token dari BotFather. **Jangan pernah di-commit.** |
 | `TELEGRAM_CHAT_ID` | ya | ID channel/grup penyimpanan, contoh `-1001234567890`. |
 | `ADMIN_USERNAME` | tidak | Default `admin`. |
-| `ADMIN_PASSWORD` | ya | Password login aplikasi. |
+| `ADMIN_PASSWORD` | tidak | Membuat akun login bila channel belum punya akun. Setelah itu akun di Telegram yang dipakai. |
 | `SESSION_SECRET` | tidak | String acak panjang untuk menandatangani sesi login. |
 | `PORT` | tidak | Default `3000`. |
 | `MAX_FILE_MB` | tidak | Batas ukuran berkas, default `20`. |
@@ -78,7 +97,7 @@ File `.env` sudah masuk `.gitignore`.
 ## Batasan
 
 - **Ukuran berkas maksimal 20 MB.** Bot API Telegram bisa mengunggah sampai 50 MB, tetapi hanya bisa *mengunduh* berkas sampai 20 MB, sehingga batas default dibuat 20 MB agar semua surat tetap bisa diunduh dari aplikasi.
-- Satu akun admin (belum ada manajemen banyak pengguna).
+- Satu akun login untuk semua perangkat (belum ada manajemen banyak pengguna).
 - Gunakan HTTPS (misalnya lewat reverse proxy) bila aplikasi diakses dari internet.
 
 ## Pengujian
@@ -93,7 +112,8 @@ Pengujian memakai server tiruan Telegram Bot API, jadi tidak butuh token asli ma
 
 ```
 src/
-  server.js    # titik masuk: cek konfigurasi, koneksi bot, jalankan server
+  cli.js       # titik masuk mode konsol
+  server.js    # cek konfigurasi, koneksi bot, jalankan server
   app.js       # rute HTTP / API
   store.js     # logika surat + sinkronisasi indeks ke Telegram
   telegram.js  # klien Telegram Bot API
@@ -101,7 +121,8 @@ src/
   config.js    # baca .env / data/pengaturan.json
   setup.js     # halaman pengaturan awal
   static.js    # sajikan antarmuka web (juga dari dalam .exe)
-scripts/build-exe.js  # pembuat .exe
+scripts/build-exe.js  # pembuat .exe konsol
+electron/main.js      # aplikasi desktop (jendela sendiri)
 public/        # antarmuka web (HTML, CSS, JS)
 test/          # pengujian + server tiruan Telegram
 ```
