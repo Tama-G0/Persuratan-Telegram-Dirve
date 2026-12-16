@@ -27,10 +27,17 @@ const CAN = {
   cutiPetugas: ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'], // kepegawaian: lihat semua, isi catatan cuti
   cutiPutus: ['superadmin', 'admin', 'pimpinan'], // pertimbangan atasan & keputusan pejabat
 };
+const { DriveBackup, appsScript, allFiles } = require('./backup');
+const { ZipWriter } = require('./zip');
+const DRIVE_KEYS = ['driveAktif', 'driveUrl', 'driveTokenBaru'];
 const LOGO_BAWAAN = path.join(__dirname, '..', 'public', 'logo.png');
 
-function createApp({ store, config }) {
+function createApp({ store, config, backupFetch }) {
   const app = express();
+  // Cadangan Google Drive: berkas yang baru diunggah dari perangkat ini langsung ikut dicadangkan.
+  const backup = new DriveBackup({ store, ...(backupFetch ? { fetchImpl: backupFetch } : {}) });
+  store.onUploaded = (rec, buf) => backup.remember(rec, buf);
+  app.locals.backup = backup;
   const auth = createAuth({
     verify: (u, p) => {
       const user = store.checkLogin(u, p);
@@ -266,8 +273,73 @@ function createApp({ store, config }) {
   });
 
   // Pengaturan instansi
-  api.get('/settings', (req, res) => res.json(store.settings));
-  api.put('/settings', allow('kelola'), async (req, res) => res.json(await store.updateSettings(req.body || {}, who(req))));
+  // Token cadangan hanya untuk Super Admin.
+  const settingsFor = (req) => (req.user.role === 'superadmin' ? store.settings : { ...store.settings, driveToken: store.settings.driveToken ? '•••' : '' });
+  api.get('/settings', (req, res) => res.json(settingsFor(req)));
+  api.put('/settings', allow('kelola'), async (req, res) => {
+    const body = { ...(req.body || {}) };
+    if (req.user.role !== 'superadmin') {
+      if (DRIVE_KEYS.some((k) => body[k] !== undefined && body[k] !== store.settings[k])) return res.status(403).json({ error: 'Pengaturan cadangan hanya bisa diubah Super Admin' });
+      for (const k of DRIVE_KEYS) delete body[k];
+    }
+    delete body.driveToken;
+    await store.updateSettings(body, who(req));
+    res.json(settingsFor(req));
+  });
+
+  // Cadangan Google Drive (Super Admin)
+  api.get('/cadangan', allow('awasi'), (req, res) => {
+    res.json({ aktif: backup.enabled, belum: backup.pendingCount(), status: backup.status, berjalan: !!backup.running, script: appsScript(store.settings.driveToken || 'AKTIFKAN-DULU-CADANGAN') });
+  });
+  api.post('/cadangan/tes', allow('awasi'), async (req, res) => {
+    if (!store.settings.driveUrl || !store.settings.driveToken) return res.status(400).json({ error: 'Isi URL Web App lalu simpan pengaturan dulu' });
+    try { res.json(await backup.call({ action: 'ping' })); } catch (e) { res.status(400).json({ error: `Gagal terhubung ke Google Drive: ${e.message}` }); }
+  });
+  api.post('/cadangan/sekarang', allow('awasi'), async (req, res) => {
+    if (!backup.enabled) return res.status(400).json({ error: 'Cadangan Google Drive belum diaktifkan' });
+    const p = backup.run();
+    if (req.query.tunggu === '1') return res.json(await p);
+    res.json({ mulai: true });
+  });
+
+  // Ekspor arsip lengkap (ZIP): semua berkas + data. Admin hanya mendapat ruang yang boleh ia lihat.
+  api.get('/arsip.zip', allow('kelola'), async (req, res) => {
+    const ruang = scopeOf(req);
+    const tahun = /^\d{4}$/.test(req.query.tahun || '') ? req.query.tahun : '';
+    const items = allFiles(store, { ruang, tahun });
+    store.logActivity(who(req), 'ekspor arsip ZIP', `${items.length} berkas${tahun ? `, tahun ${tahun}` : ''}${ruang ? `, ruang ${ruang}` : ''}`).catch(() => {});
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="arsip-persuratan${tahun ? `-${tahun}` : ''}-${new Date().toISOString().slice(0, 10)}.zip"`);
+    const zip = new ZipWriter(res);
+    const gagal = [];
+    for (const it of items) {
+      try {
+        const r = await store.tg.fetchFile(it.file.fileId);
+        await zip.add(`${it.dir.join('/')}/${it.name}`, Buffer.from(await r.arrayBuffer()), new Date(it.file.addedAt || Date.now()));
+      } catch (e) {
+        if (res.destroyed) return;
+        gagal.push(`${it.dir.join('/')}/${it.name}: ${e.message}`);
+      }
+    }
+    const letters = store.letters.filter((l) => (!ruang || l.ruang === ruang) && (!tahun || String(l.tahun) === tahun));
+    const cols = ['no', 'tahun', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
+    const q = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`; return `"${x.replace(/"/g, '""')}"`; };
+    const csv = [cols.concat('ruang', 'dicatat_oleh', 'berkas').join(','), ...letters.map((l) => cols.map((c) => q(l[c])).concat(q(l.ruang), q(namaUser(l.createdBy)), q(l.files.map((f) => f.name).join('; '))).join(','))].join('\r\n');
+    await zip.add('Daftar Surat.csv', '\ufeff' + csv);
+    const data = req.user.role === 'superadmin' && !ruang && !tahun
+      ? store._serialize()
+      : { letters, cuti: ruang === 'kerjasama' ? [] : store.cuti.filter((c) => !tahun || (c.mulai || '').startsWith(tahun)) };
+    await zip.add('Data/data-persuratan.json', JSON.stringify(data, null, 1));
+    await zip.add('BACA SAYA.txt', [
+      'Arsip Sistem Persuratan', `Diekspor: ${new Date().toLocaleString('id-ID')} oleh ${req.user.username}`,
+      `Jumlah berkas: ${items.length - gagal.length}`, '',
+      'Folder Surat Masuk / Surat Keluar / Surat Cuti dikelompokkan per tahun.',
+      'Nama berkas: No urut - perihal - nama berkas asli.',
+      'Daftar Surat.csv bisa dibuka di Excel. Data/data-persuratan.json berisi seluruh data aplikasi.',
+      ...(gagal.length ? ['', 'Berkas yang gagal diunduh dari Telegram:', ...gagal] : []),
+    ].join('\r\n'));
+    await zip.finish();
+  });
 
   // Log aktivitas (Super Admin)
   api.get('/activity', allow('awasi'), (req, res) => {

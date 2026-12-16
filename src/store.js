@@ -31,6 +31,10 @@ const DEFAULT_SETTINGS = {
   disposisiNama: '',
   disposisiNip: '',
   logo: '', // data URL gambar; kosong = logo bawaan
+  // Cadangan otomatis ke Google Drive (lewat Google Apps Script)
+  driveAktif: false,
+  driveUrl: '',
+  driveToken: '',
   updatedAt: '',
 };
 const DISPOSISI_SETTINGS = ['disposisiKota', 'disposisiJabatan', 'disposisiNama', 'disposisiNip'];
@@ -490,6 +494,13 @@ class LetterStore {
         if (logo.length > MAX_LOGO_CHARS) throw httpError(400, 'Ukuran logo terlalu besar (maks. ±400 KB)');
         s.logo = logo;
       }
+      if (input.driveUrl !== undefined) {
+        const u = str(input.driveUrl, 300);
+        if (u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) throw httpError(400, 'URL Web App harus diawali https://script.google.com/');
+        s.driveUrl = u;
+      }
+      if (input.driveAktif !== undefined) s.driveAktif = !!input.driveAktif;
+      if (input.driveTokenBaru || (s.driveAktif && !s.driveToken)) s.driveToken = crypto.randomBytes(18).toString('base64url');
       if (input.pengingatJam !== undefined) {
         const j = Number(input.pengingatJam);
         if (!(j >= 0 && j <= 23)) throw httpError(400, 'Jam pengingat 0–23');
@@ -627,7 +638,7 @@ class LetterStore {
       caption: captionText || caption(letter),
     });
     const doc = msg.document || {};
-    return {
+    const rec = {
       id: uid(),
       name: file.originalname,
       size: doc.file_size || file.size,
@@ -638,6 +649,29 @@ class LetterStore {
       addedAt: now(),
       addedBy: user || null,
     };
+    if (this.onUploaded) { try { this.onUploaded(rec, file.buffer); } catch { /* abaikan */ } }
+    return rec;
+  }
+
+  /** Menandai berkas sudah dicadangkan ke Google Drive. */
+  markBackedUp(kind, ownerId, fileId, driveId) {
+    return this.mutate(() => {
+      const owner = kind === 'cuti' ? this.getCuti(ownerId) : this.get(ownerId);
+      const f = owner && (owner.files || []).find((x) => x.id === fileId);
+      if (!f) return;
+      f.driveId = driveId;
+      f.driveAt = now();
+      owner.updatedAt = now();
+    });
+  }
+
+  /** Mengklaim tugas harian (`key` di meta) agar hanya satu perangkat yang menjalankannya per hari. */
+  claimDaily(key, date = localDate()) {
+    return this.mutate(() => {
+      if (this.meta[key] === date) return false;
+      this.meta[key] = date;
+      return true;
+    });
   }
 
   async create(input, files, user, { ruang = 'umum' } = {}) {

@@ -32,6 +32,19 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 - **Lembar disposisi**: jabatan, nama, NIP pimpinan, dan kota tanda tangan diatur di Pengaturan.
 - Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 
+## Cadangan arsip
+
+Telegram tetap menjadi penyimpanan utama, ditambah dua lapis cadangan (menu **💾 Cadangan & Ekspor Arsip**):
+
+- **Ekspor arsip lengkap (ZIP)**: Admin/Super Admin mengunduh semua berkas surat dan lampiran cuti, `Daftar Surat.csv` (bisa dibuka di Excel), dan seluruh data aplikasi dalam satu ZIP. Isinya dikelompokkan per folder `Surat Masuk/2026`, `Surat Keluar/2026`, `Surat Cuti/2026`. Bisa per tahun.
+- **Cadangan otomatis ke Google Drive** (diatur Super Admin): setiap surat baru langsung disalin ke Google Drive kampus. Tiap hari, satu perangkat juga mencadangkan berkas yang belum tersalin serta `Data/data-persuratan.json`. Aplikasi mengirim berkas ke **Google Apps Script** milik akun kampus sendiri, jadi tidak perlu Google Cloud Console:
+  1. Centang *Aktifkan* lalu *Simpan* (token rahasia dibuat otomatis).
+  2. *Salin kode skrip*, buka [script.google.com](https://script.google.com) dengan akun kampus, tempel, lalu simpan.
+  3. *Deploy → New deployment → Web app* (Execute as: Me, Who has access: Anyone).
+  4. Tempel URL Web App (`.../exec`) di aplikasi, *Simpan*, lalu *Tes koneksi*.
+
+  Berkas tersimpan di folder **Arsip Sistem Persuratan** di Drive akun tersebut. Skrip hanya menerima permintaan yang membawa token rahasia.
+
 ## Cara kerja Telegram sebagai basis data
 
 1. Setiap surat dikirim bot sebagai **dokumen** ke channel/grup privat, dengan caption berisi ringkasan metadata (bisa dicari juga langsung dari aplikasi Telegram, misalnya dengan tagar `#SURAT_MASUK`).

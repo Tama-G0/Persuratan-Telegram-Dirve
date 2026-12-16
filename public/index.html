@@ -78,6 +78,7 @@
           <button id="report-btn" class="side-item" data-perm="lihat">🖨 Laporan / Buku Agenda</button>
           <button id="users-btn" class="side-item" data-perm="kelola">👥 Pengguna</button>
           <button id="settings-btn" class="side-item" data-perm="kelola">⚙ Pengaturan</button>
+          <button id="backup-btn" class="side-item" data-perm="kelola">💾 Cadangan &amp; Ekspor Arsip</button>
           <button id="activity-btn" class="side-item" data-perm="awasi">🛡 Log Aktivitas</button>
         </div>
         <div class="side-group">
@@ -89,15 +90,26 @@
     </aside>
 
     <main class="container" id="letters-view">
-      <section class="stats">
-        <button class="stat" data-quick=""><span class="stat-label">Total surat</span><span id="st-total" class="stat-value">0</span></button>
-        <button class="stat" data-quick="masuk"><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></button>
-        <button class="stat" data-quick="keluar"><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></button>
-        <button class="stat" data-quick="belum"><span class="stat-label">Belum selesai</span><span id="st-belum" class="stat-value">0</span></button>
-        <button class="stat warn" data-quick="tenggat"><span class="stat-label">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
+      <section class="hero">
+        <span class="orb h1"></span><span class="orb h2"></span><span class="orb h3"></span>
+        <div class="hero-row">
+          <div>
+            <p id="hero-date" class="hero-date"></p>
+            <h1 id="hero-greet" class="hero-greet">Selamat datang</h1>
+            <p id="hero-sub" class="hero-sub">Arsip surat masuk &amp; keluar, tersimpan aman di Telegram.</p>
+          </div>
+          <button id="hero-add" class="btn hero-btn" data-perm="tulis">+ Tambah Surat</button>
+        </div>
+        <div class="stats">
+          <button class="stat c-total" data-quick=""><span class="stat-ico">📁</span><span class="stat-label">Total surat</span><span id="st-total" class="stat-value">0</span></button>
+          <button class="stat c-masuk" data-quick="masuk"><span class="stat-ico">📥</span><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></button>
+          <button class="stat c-keluar" data-quick="keluar"><span class="stat-ico">📤</span><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></button>
+          <button class="stat c-belum" data-quick="belum"><span class="stat-ico">⏳</span><span class="stat-label">Belum selesai</span><span id="st-belum" class="stat-value">0</span></button>
+          <button class="stat warn c-tenggat" data-quick="tenggat"><span class="stat-ico">⏰</span><span class="stat-label">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
+        </div>
       </section>
 
-      <section class="card">
+      <section class="card list-card">
         <div class="toolbar">
           <div class="tabs" role="tablist">
             <button class="tab active" data-jenis="">Semua</button>
@@ -142,8 +154,6 @@
                 <th>Pengirim / Tujuan</th>
                 <th>Perihal</th>
                 <th>Nama</th>
-                <th>Status</th>
-                <th class="right">Aksi</th>
               </tr>
             </thead>
             <tbody id="letters-body"></tbody>
@@ -324,6 +334,44 @@
         </table>
       </div>
       <p class="muted small-note">Menampilkan 500 aktivitas terakhir (tersimpan hingga 2.000 di Telegram). Hanya Super Admin yang bisa melihat log ini.</p>
+    </div>
+  </dialog>
+
+  <!-- Cadangan & ekspor -->
+  <dialog id="backup-dialog">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>💾 Cadangan &amp; Ekspor Arsip</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <section class="bk-card">
+        <h3>📦 Ekspor arsip lengkap (ZIP)</h3>
+        <p class="muted small-note">Mengunduh semua berkas surat (dan lampiran cuti) beserta daftar surat (Excel/CSV) dan seluruh data aplikasi dalam satu berkas ZIP. Simpan di PC atau hard disk, misalnya sebulan sekali. Proses bisa beberapa menit bila arsip besar.</p>
+        <div class="bk-row">
+          <label class="inline">Tahun <select id="zip-tahun"><option value="">Semua tahun</option></select></label>
+          <a id="zip-link" class="btn primary" href="/api/arsip.zip">⬇ Unduh arsip ZIP</a>
+        </div>
+      </section>
+      <section class="bk-card" data-perm="awasi">
+        <h3>☁ Cadangan otomatis ke Google Drive</h3>
+        <p class="muted small-note">Setiap surat baru langsung disalin ke Google Drive kampus. Tiap hari aplikasi juga mencadangkan berkas yang belum tersalin dan data aplikasinya. Bila Telegram bermasalah, arsip tetap aman di Drive (folder <b>Arsip Sistem Persuratan</b>).</p>
+        <div id="bk-status" class="bk-status"></div>
+        <ol class="bk-steps">
+          <li>Centang <b>Aktifkan</b> lalu klik <b>Simpan</b> (token rahasia dibuat otomatis).</li>
+          <li>Klik <b>Salin kode skrip</b>, buka <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> dengan akun Google kampus, hapus isi editor, tempel kodenya, lalu simpan.</li>
+          <li>Klik <b>Deploy → New deployment → Web app</b>. Pilih <i>Execute as: Me</i> dan <i>Who has access: Anyone</i>, lalu Deploy dan izinkan aksesnya.</li>
+          <li>Salin <b>URL Web App</b> (berakhiran <code>/exec</code>) ke kolom di bawah, klik <b>Simpan</b>, lalu <b>Tes koneksi</b>.</li>
+        </ol>
+        <form id="drive-form" class="grid">
+          <label class="check full"><input type="checkbox" name="driveAktif"> Aktifkan cadangan otomatis ke Google Drive</label>
+          <label class="full">URL Web App Google Apps Script<input name="driveUrl" maxlength="300" placeholder="https://script.google.com/macros/s/.../exec"></label>
+          <div class="full bk-row">
+            <button type="submit" class="btn primary">Simpan</button>
+            <button type="button" id="bk-copy" class="btn ghost">📋 Salin kode skrip</button>
+            <button type="button" id="bk-test" class="btn ghost">🔌 Tes koneksi</button>
+            <button type="button" id="bk-run" class="btn ghost">☁ Cadangkan sekarang</button>
+            <button type="button" id="bk-token" class="btn ghost small" title="Token lama tidak berlaku lagi; kode skrip harus ditempel ulang">Buat token baru</button>
+          </div>
+        </form>
+        <p id="backup-error" class="error"></p>
+      </section>
     </div>
   </dialog>
 

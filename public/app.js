@@ -77,6 +77,11 @@
     $('#side-ruang').classList.toggle('hidden', !isSuper());
     $('#side-surat-title').textContent = user.role === 'admin_kerjasama' ? 'Surat Kerjasama' : 'Surat';
     state.ruang = '';
+    const jam = new Date().getHours();
+    const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
+    $('#hero-greet').textContent = `${sapa}, ${user.nama || user.username} 👋`;
+    $('#hero-date').textContent = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    $('#hero-sub').textContent = user.role === 'admin_kerjasama' ? 'Ruang surat Kerjasama. Hanya Anda dan Super Admin yang bisa melihat surat di sini.' : 'Arsip surat masuk & keluar, tersimpan aman di Telegram.';
     $('#cuti-tab-all').closest('.tabs').classList.toggle('hidden', !seeAllCuti());
     cutiState.scope = seeAllCuti() ? 'semua' : 'saya';
     $$('#cuti-tabs .tab').forEach((x) => x.classList.toggle('active', x.dataset.scope === cutiState.scope));
@@ -202,6 +207,16 @@
   }
 
   const PAGE_SIZE = 10;
+  // Warna tetap untuk tiap nama pencatat agar mudah dibedakan.
+  const CHIP = [['#e0f2fe', '#075985'], ['#fce7f3', '#9d174d'], ['#dcfce7', '#166534'], ['#fef3c7', '#92400e'], ['#ede9fe', '#5b21b6'],
+    ['#ffe4e6', '#9f1239'], ['#ccfbf1', '#115e59'], ['#ffedd5', '#9a3412'], ['#e0e7ff', '#3730a3'], ['#f3e8ff', '#7e22ce'], ['#ecfccb', '#3f6212'], ['#cffafe', '#155e75']];
+  function nameChip(label, key) {
+    let h = 0;
+    for (const ch of String(key || label).toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const [bg, fg] = CHIP[h % CHIP.length];
+    const initials = String(label).split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase();
+    return `<span class="name-chip" style="--bg:${bg};--fg:${fg}"><i>${esc(initials || '?')}</i>${esc(label)}</span>`;
+  }
   const noLabel = (l) => `${l.jenis === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} No. ${l.no ?? l.agenda}${l.tahun ? ` (${l.tahun})` : ''}`;
 
   function renderPager(total) {
@@ -242,10 +257,8 @@
         <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
         <td class="nowrap">${l.jenis === 'masuk' ? esc(fmtDate(l.tanggalDiterima)) : '<span class="muted">-</span>'}</td>
         <td>${esc(l.pihak)}<div class="sub">${l.jenis === 'masuk' ? 'Pengirim' : 'Tujuan'}</div></td>
-        <td>${esc(l.perihal)}<div class="sub">${l.files.length > 1 ? `📎 ${l.files.length} berkas` : ''}${l.disposisi.length ? ` · ➡ ${l.disposisi.length} disposisi` : ''}</div></td>
-        <td>${esc(l.pencatat || l.createdBy || '-')}</td>
-        <td><span class="badge st-${esc(l.status)}">${esc(l.status)}</span>${dueLabel(l)}</td>
-        <td class="right"><a class="btn ghost small" href="/api/letters/${encodeURIComponent(l.id)}/file" data-stop>Unduh</a></td>
+        <td>${esc(l.perihal)}<div class="sub">${l.files.length > 1 ? `📎 ${l.files.length} berkas` : ''}${l.disposisi.length ? ` · ➡ ${l.disposisi.length} disposisi` : ''}</div>${dueLabel(l)}</td>
+        <td>${nameChip(l.pencatat || l.createdBy || '-', l.createdBy)}</td>
       </tr>`).join('');
     renderPager(total);
     const empty = $('#empty');
@@ -333,6 +346,7 @@
     dlg.showModal();
   }
   $('#add-btn').addEventListener('click', () => openForm());
+  $('#hero-add').addEventListener('click', () => openForm());
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -640,6 +654,62 @@
     } catch (err) { $('#settings-error').textContent = err.message; }
   });
   $('#logo-reset').addEventListener('click', () => { logoBaru = ''; $('#logo-preview').src = '/logo.png'; });
+
+  // ---------- cadangan & ekspor ----------
+  const bdlg = $('#backup-dialog');
+  const dform = $('#drive-form');
+  let bkScript = '';
+  async function loadBackup() {
+    $('#backup-error').textContent = '';
+    const years = [...new Set(state.items.map((l) => l.tahun).filter(Boolean))].sort().reverse();
+    const thisYear = today().slice(0, 4);
+    if (!years.includes(thisYear)) years.unshift(thisYear);
+    $('#zip-tahun').innerHTML = '<option value="">Semua tahun</option>' + years.map((y) => `<option>${esc(y)}</option>`).join('');
+    updateZipLink();
+    if (!can('awasi')) return;
+    await loadSettings().catch(() => {});
+    dform.driveAktif.checked = !!state.settings.driveAktif;
+    dform.driveUrl.value = state.settings.driveUrl || '';
+    const b = await api('/cadangan');
+    bkScript = b.script;
+    const st = b.status || {};
+    $('#bk-status').innerHTML = !b.aktif ? '<span class="badge">Belum aktif</span>'
+      : `<span class="badge ${st.ok === false ? 'st-tolak' : 'st-selesai'}">${b.berjalan ? '⟳ Sedang mencadangkan…' : st.ok === false ? '⚠ Gagal' : '✓ Aktif'}</span>
+         <span>${b.belum ? `${b.belum} berkas belum tersalin ke Drive` : 'Semua berkas sudah tersalin ke Drive'}</span>
+         ${st.at ? `<span class="muted">· terakhir ${esc(fmtTime(st.at))}${st.error ? `: ${esc(st.error)}` : ''}</span>` : ''}`;
+  }
+  function updateZipLink() {
+    const p = new URLSearchParams();
+    if ($('#zip-tahun').value) p.set('tahun', $('#zip-tahun').value);
+    if (state.ruang && isSuper()) p.set('ruang', state.ruang);
+    $('#zip-link').href = `/api/arsip.zip?${p}`;
+  }
+  $('#zip-tahun').addEventListener('change', updateZipLink);
+  $('#zip-link').addEventListener('click', () => toast('Menyiapkan arsip ZIP… unduhan akan mulai sebentar lagi'));
+  $('#backup-btn').addEventListener('click', async () => {
+    bdlg.showModal();
+    loadBackup().catch((e) => { $('#backup-error').textContent = e.message; });
+  });
+  const bkAct = async (fn, ok) => {
+    $('#backup-error').textContent = '';
+    try { const r = await fn(); if (ok) toast(typeof ok === 'function' ? ok(r) : ok); await loadBackup(); } catch (e) { $('#backup-error').textContent = e.message; }
+  };
+  dform.addEventListener('submit', (e) => {
+    e.preventDefault();
+    bkAct(() => api('/settings', json('PUT', { driveAktif: dform.driveAktif.checked, driveUrl: dform.driveUrl.value })), 'Pengaturan cadangan disimpan');
+  });
+  $('#bk-copy').addEventListener('click', async () => {
+    if (!state.settings.driveToken) { $('#backup-error').textContent = 'Centang Aktifkan lalu klik Simpan dulu agar token dibuat.'; return; }
+    try { await navigator.clipboard.writeText(bkScript); toast('Kode skrip disalin. Tempel di script.google.com'); } catch {
+      const w = window.open('', '_blank'); if (w) { w.document.title = 'Kode skrip'; w.document.body.innerHTML = `<pre style="white-space:pre-wrap">${esc(bkScript)}</pre>`; }
+    }
+  });
+  $('#bk-test').addEventListener('click', () => bkAct(() => api('/cadangan/tes', { method: 'POST' }), 'Terhubung ke Google Drive ✓'));
+  $('#bk-run').addEventListener('click', () => bkAct(() => api('/cadangan/sekarang', { method: 'POST' }), 'Pencadangan dimulai di latar belakang'));
+  $('#bk-token').addEventListener('click', () => {
+    if (!confirm('Buat token baru? Kode skrip di Google Apps Script harus ditempel ulang.')) return;
+    bkAct(() => api('/settings', json('PUT', { driveTokenBaru: true })), 'Token baru dibuat. Salin dan tempel ulang kode skripnya.');
+  });
 
   // ---------- ganti password ----------
   $('#me-btn').addEventListener('click', () => { $('#password-form').reset(); $('#password-error').textContent = ''; $('#password-dialog').showModal(); });
