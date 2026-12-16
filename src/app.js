@@ -1,9 +1,9 @@
 'use strict';
-const path = require('path');
 const express = require('express');
 const multer = require('multer');
 const { Readable } = require('stream');
 const { createAuth } = require('./auth');
+const { serveStatic } = require('./static');
 
 const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar)$/i;
 
@@ -37,7 +37,7 @@ function createApp({ store, config }) {
     next();
   });
   app.use(express.json({ limit: '100kb' }));
-  app.use(express.static(path.join(__dirname, '..', 'public')));
+  app.use(serveStatic());
 
   const api = express.Router();
   api.post('/login', auth.login);

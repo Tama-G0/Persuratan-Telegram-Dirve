@@ -47,6 +47,14 @@ class TelegramClient {
     return this.call('getChat', { chat_id: chatId });
   }
 
+  getChatMember(chatId, userId) {
+    return this.call('getChatMember', { chat_id: chatId, user_id: userId });
+  }
+
+  getUpdates(params = {}) {
+    return this.call('getUpdates', params);
+  }
+
   async sendDocument(chatId, { buffer, filename, mimetype, caption }) {
     const form = new FormData();
     form.append('chat_id', String(chatId));

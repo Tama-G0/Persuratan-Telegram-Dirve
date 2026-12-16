@@ -18,6 +18,10 @@ function startFakeTelegram(token = 'TEST:TOKEN') {
     state.calls.push(m);
     switch (m) {
       case 'getMe': return ok(res, { id: 1, is_bot: true, username: 'fake_bot' });
+      case 'getChatMember':
+        return ok(res, { status: 'administrator', user: { id: Number(p.user_id) }, can_post_messages: true, can_edit_messages: true, can_delete_messages: true });
+      case 'getUpdates':
+        return ok(res, [{ update_id: 1, my_chat_member: { chat: { id: -100, type: 'channel', title: 'Arsip' } } }]);
       case 'getChat': {
         const pinned = state.pinned && state.messages.get(state.pinned);
         return ok(res, { id: -100, type: 'channel', title: 'Arsip', ...(pinned ? { pinned_message: pinned } : {}) });
