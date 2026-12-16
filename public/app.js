@@ -9,9 +9,9 @@
   const fmtSize = (b) => !b ? '-' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   const today = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', staf: 'Staf', pimpinan: 'Pimpinan' };
-  const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1 };
-  const CAN = { tulis: ['superadmin', 'admin', 'staf'], disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'], kelola: ['superadmin', 'admin'], awasi: ['superadmin'] };
+  const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', staf: 'Staf', pimpinan: 'Pimpinan', pegawai: 'Pegawai' };
+  const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1, pegawai: 0 };
+  const CAN = { tulis: ['superadmin', 'admin', 'staf'], disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'], kelola: ['superadmin', 'admin'], awasi: ['superadmin'], lihat: ['superadmin', 'admin', 'staf', 'pimpinan'], cutiPetugas: ['superadmin', 'admin', 'staf'], cutiPutus: ['superadmin', 'admin', 'pimpinan'] };
 
   const state = { me: null, jenis: '', items: [], current: null, currentFile: null, editing: null, version: null, statsTimer: null, settings: {} };
   const can = (perm) => state.me && CAN[perm].includes(state.me.role);
@@ -50,7 +50,17 @@
     $('#user-role').textContent = ROLE_LABEL[user.role] || user.role;
     $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : ''}`;
     $$('[data-perm]').forEach((el) => el.classList.toggle('hidden', !can(el.dataset.perm)));
-    await Promise.all([loadLetters(), loadStats(), loadSettings()]);
+    $('#cuti-tab-all').closest('.tabs').classList.toggle('hidden', !seeAllCuti());
+    cutiState.scope = seeAllCuti() ? 'semua' : 'saya';
+    $$('#cuti-tabs .tab').forEach((x) => x.classList.toggle('active', x.dataset.scope === cutiState.scope));
+    await loadSettings();
+    if (can('lihat')) {
+      await Promise.all([loadLetters(), loadStats()]);
+      showView(state.view === 'cuti' ? 'cuti' : 'surat');
+    } else {
+      pollCuti();
+      showView('cuti');
+    }
   }
   $('#login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -106,6 +116,7 @@
     if (state.version && s.version !== state.version && !$('#letter-dialog').open) {
       loadLetters().catch(() => {});
       loadSettings().catch(() => {});
+      if (state.view === 'cuti' && !$('#cuti-dialog').open) loadCuti().catch(() => {});
     }
     state.version = s.version;
     clearTimeout(state.statsTimer);
@@ -459,6 +470,7 @@
 
   // ---------- pengaturan ----------
   const sdlg = $('#settings-dialog');
+  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'jatahCutiTahunan'];
   const sform = $('#settings-form');
   function formatPreview() {
     const d = today().split('-');
@@ -472,7 +484,7 @@
   $('#settings-btn').addEventListener('click', async () => {
     await loadSettings().catch(() => {});
     const s = state.settings;
-    for (const k of ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam']) sform[k].value = s[k] ?? '';
+    for (const k of SETTING_FIELDS) sform[k].value = s[k] ?? '';
     sform.pengingatAktif.checked = !!s.pengingatAktif;
     $('#settings-error').textContent = '';
     formatPreview();
@@ -522,6 +534,219 @@
     window.open(`/cetak/agenda?${p}`, '_blank');
     $('#report-dialog').close();
   });
+
+
+  // ---------- cuti ----------
+  const JENIS_CUTI = { tahunan: 'Cuti Tahunan', besar: 'Cuti Besar', sakit: 'Cuti Sakit', melahirkan: 'Cuti Melahirkan', penting: 'Cuti Karena Alasan Penting', luar: 'Cuti di Luar Tanggungan Negara' };
+  const KEPUTUSAN = ['disetujui', 'perubahan', 'ditangguhkan', 'tidak disetujui'];
+  const cutiState = { scope: 'semua', items: [], current: null, editing: null };
+  const seeAllCuti = () => state.me && (CAN.cutiPetugas.includes(state.me.role) || CAN.cutiPutus.includes(state.me.role));
+  const statusClass = (s) => (s === 'disetujui' ? 'st-selesai' : s.startsWith('menunggu') ? 'st-baru' : s === 'tidak disetujui' ? 'st-tolak' : 'st-diproses');
+
+  function showView(name) {
+    state.view = name;
+    $('#letters-view').classList.toggle('hidden', name !== 'surat');
+    $('#cuti-view').classList.toggle('hidden', name !== 'cuti');
+    $('#nav-surat').classList.toggle('active', name === 'surat');
+    $('#nav-cuti').classList.toggle('active', name === 'cuti');
+    if (name === 'cuti') loadCuti().catch((e) => toast(e.message, true));
+  }
+  $('#nav-surat').addEventListener('click', () => showView('surat'));
+  $('#nav-cuti').addEventListener('click', () => showView('cuti'));
+
+  async function loadCuti() {
+    const p = new URLSearchParams();
+    for (const [k, v] of new FormData($('#cuti-filter'))) if (v) p.set(k, v);
+    if (cutiState.scope === 'saya' || !seeAllCuti()) p.set('saya', '1');
+    const { items } = await api(`/cuti?${p}`);
+    cutiState.items = items;
+    $('#cuti-body').innerHTML = items.map((c) => `
+      <tr data-cid="${esc(c.id)}">
+        <td><b>${esc(c.nomor)}</b><div class="sub">${esc(fmtDate((c.createdAt || '').slice(0, 10)))}</div></td>
+        <td>${esc(c.nama)}<div class="sub">${esc(c.nip)}</div></td>
+        <td>${esc(JENIS_CUTI[c.jenis] || c.jenis)}<div class="sub">${esc(c.alasan)}</div></td>
+        <td>${esc(fmtDate(c.mulai))}${c.selesai !== c.mulai ? ` – ${esc(fmtDate(c.selesai))}` : ''}</td>
+        <td>${esc(c.lama)} ${esc(c.satuan)}</td>
+        <td><span class="badge ${statusClass(c.status)}">${esc(c.status)}</span></td>
+        <td class="right"><button class="btn ghost small" data-print="${esc(c.id)}">🖨 Cetak</button></td>
+      </tr>`).join('');
+    $('#cuti-empty').classList.toggle('hidden', items.length > 0);
+    if (cutiState.current && $('#cuti-detail').open) {
+      const fresh = items.find((x) => x.id === cutiState.current.id);
+      if (fresh && fresh.updatedAt !== cutiState.current.updatedAt) renderCutiDetail(fresh);
+    }
+  }
+  $$('#cuti-tabs .tab').forEach((b) => b.addEventListener('click', () => {
+    $$('#cuti-tabs .tab').forEach((x) => x.classList.toggle('active', x === b));
+    cutiState.scope = b.dataset.scope;
+    loadCuti().catch((e) => toast(e.message, true));
+  }));
+  $('#cuti-filter').addEventListener('input', () => { clearTimeout(cutiState.t); cutiState.t = setTimeout(() => loadCuti().catch(() => {}), 250); });
+  $('#cuti-filter').addEventListener('submit', (e) => e.preventDefault());
+  $('#cuti-filter').addEventListener('reset', () => setTimeout(() => loadCuti().catch(() => {}), 0));
+  $('#cuti-body').addEventListener('click', (e) => {
+    const pr = e.target.closest('[data-print]');
+    if (pr) { window.open(`/cetak/cuti/${encodeURIComponent(pr.dataset.print)}`, '_blank'); return; }
+    const tr = e.target.closest('tr[data-cid]');
+    if (tr) openCutiDetail(tr.dataset.cid);
+  });
+
+  // Form pengajuan
+  const cform = $('#cuti-form');
+  $('#jenis-grid').innerHTML = Object.entries(JENIS_CUTI).map(([k, v], i) =>
+    `<label class="check jenis"><input type="radio" name="jenis" value="${k}" ${i === 0 ? 'required' : ''}> ${i + 1}. ${esc(v)}</label>`).join('');
+  async function hitungLama() {
+    const { mulai, selesai } = { mulai: cform.mulai.value, selesai: cform.selesai.value };
+    if (!mulai || !selesai) return;
+    if (selesai < mulai) { $('#lama-hint').textContent = 'Tanggal selesai sebelum tanggal mulai'; return; }
+    try {
+      const r = await api(`/cuti/hari-kerja?mulai=${mulai}&selesai=${selesai}`);
+      if (cform.satuan.value === 'hari') cform.lama.value = r.hari;
+      $('#lama-hint').textContent = `${r.hari} hari kerja (Senin–Jumat)`;
+    } catch { /* abaikan */ }
+  }
+  cform.mulai.addEventListener('change', () => { if (!cform.selesai.value || cform.selesai.value < cform.mulai.value) cform.selesai.value = cform.mulai.value; hitungLama(); });
+  cform.selesai.addEventListener('change', hitungLama);
+
+  function openCutiForm(c = null) {
+    cutiState.editing = c;
+    cform.reset();
+    $('#cuti-error').textContent = '';
+    $('#lama-hint').textContent = '';
+    $('#cuti-dialog-title').textContent = c ? `Ubah Pengajuan ${c.nomor}` : 'Ajukan Cuti';
+    $('#cuti-save').textContent = c ? 'Simpan' : 'Ajukan';
+    $('#cuti-file-wrap').classList.toggle('hidden', !!c);
+    const src = c || { ...(state.me.profil || {}), nama: (state.me.profil && state.me.profil.nama) || state.me.nama, tanggalSurat: today(), satuan: 'hari' };
+    for (const k of ['nama', 'nip', 'jabatan', 'masaKerja', 'unitKerja', 'alasan', 'mulai', 'selesai', 'lama', 'satuan', 'alamat', 'telepon', 'tanggalSurat']) {
+      if (src[k] !== undefined && src[k] !== null) cform[k].value = src[k];
+    }
+    if (c) { const r = cform.querySelector(`input[name=jenis][value="${c.jenis}"]`); if (r) r.checked = true; }
+    $('#cuti-dialog').showModal();
+  }
+  $('#cuti-add').addEventListener('click', () => openCutiForm());
+  cform.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#cuti-save');
+    btn.disabled = true;
+    $('#cuti-error').textContent = '';
+    try {
+      if (cutiState.editing) {
+        const fd = new FormData(cform); fd.delete('berkas');
+        const c = await api(`/cuti/${encodeURIComponent(cutiState.editing.id)}`, json('PUT', Object.fromEntries(fd)));
+        toast('Pengajuan diperbarui');
+        if ($('#cuti-detail').open) renderCutiDetail(c);
+      } else {
+        const c = await api('/cuti', { method: 'POST', body: new FormData(cform) });
+        state.me.profil = { nama: c.nama, nip: c.nip, jabatan: c.jabatan, masaKerja: c.masaKerja, unitKerja: c.unitKerja, alamat: c.alamat, telepon: c.telepon };
+        toast(`Cuti diajukan dengan nomor ${c.nomor}`);
+      }
+      $('#cuti-dialog').close();
+      await loadCuti();
+    } catch (err) { $('#cuti-error').textContent = err.message; } finally { btn.disabled = false; }
+  });
+
+  // Detail & keputusan
+  const cdlg = $('#cuti-detail');
+  async function openCutiDetail(id) {
+    try { renderCutiDetail(await api(`/cuti/${encodeURIComponent(id)}`)); cdlg.showModal(); } catch (e) { toast(e.message, true); }
+  }
+  function decisionBox(c, tahap) {
+    const d = c[tahap];
+    const title = tahap === 'atasan' ? 'VII. Pertimbangan atasan langsung' : 'VIII. Keputusan pejabat yang berwenang';
+    const s = state.settings;
+    const canDecide = CAN.cutiPutus.includes(state.me.role) && (tahap === 'atasan' || (c.atasan && c.atasan.keputusan));
+    const done = d && d.keputusan
+      ? `<p><span class="badge ${statusClass(d.keputusan)}">${esc(d.keputusan)}</span>${d.alasan ? ` — ${esc(d.alasan)}` : ''}</p>
+         <p class="muted small-note">${esc(d.nama || '-')}${d.nip ? ` · NIP ${esc(d.nip)}` : ''} · dicatat ${esc(d.by)} ${esc(fmtTime(d.at))}</p>`
+      : `<p class="muted">${tahap === 'pejabat' && !(c.atasan && c.atasan.keputusan) ? 'Menunggu pertimbangan atasan.' : 'Belum ada keputusan.'}</p>`;
+    const formHtml = canDecide ? `
+      <form class="decide" data-tahap="${tahap}">
+        <div class="kep">${KEPUTUSAN.map((k) => `<label class="check"><input type="radio" name="keputusan" value="${k}" ${d && d.keputusan === k ? 'checked' : ''} required> ${k}</label>`).join('')}</div>
+        <input name="alasan" placeholder="Alasan (wajib selain disetujui)" maxlength="300" value="${esc(d ? d.alasan : '')}">
+        <div class="row2"><input name="nama" placeholder="Nama pejabat" value="${esc((d && d.nama) || (tahap === 'atasan' ? s.atasanNama : s.pejabatNama) || '')}">
+        <input name="nip" placeholder="NIP" value="${esc((d && d.nip) || (tahap === 'atasan' ? s.atasanNip : s.pejabatNip) || '')}"></div>
+        <button class="btn primary small" type="submit">${d && d.keputusan ? 'Perbarui keputusan' : 'Simpan keputusan'}</button>
+      </form>` : '';
+    return `<h3 class="sub-h">${title}</h3>${done}${formHtml}`;
+  }
+  function renderCutiDetail(c) {
+    cutiState.current = c;
+    $('#cd-title').textContent = `Cuti ${c.nomor} · ${c.nama}`;
+    const rows = [
+      ['Status', `<span class="badge ${statusClass(c.status)}">${esc(c.status)}</span>`],
+      ['Pegawai', `${esc(c.nama)}<br><span class="muted">${esc(c.nip)}</span>`],
+      ['Jabatan / unit', `${esc(c.jabatan || '-')}<br><span class="muted">${esc(c.unitKerja || '-')} · masa kerja ${esc(c.masaKerja || '-')}</span>`],
+      ['Jenis cuti', esc(JENIS_CUTI[c.jenis])],
+      ['Alasan', esc(c.alasan)],
+      ['Lama', `${esc(c.lama)} ${esc(c.satuan)} · ${esc(fmtDate(c.mulai))} s/d ${esc(fmtDate(c.selesai))}`],
+      ['Alamat selama cuti', `${esc(c.alamat || '-')}${c.telepon ? ` · ${esc(c.telepon)}` : ''}`],
+      ['Lampiran', c.files.length ? c.files.map((f) => `<a href="/api/cuti/${encodeURIComponent(c.id)}/files/${encodeURIComponent(f.id)}">📄 ${esc(f.name)}</a>`).join('<br>') : '-'],
+    ];
+    $('#cd-meta').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('');
+    const petugas = CAN.cutiPetugas.includes(state.me.role);
+    const cat = [...c.catatan];
+    while (cat.length < 3) cat.push({ tahun: '', sisa: '', keterangan: '' });
+    $('#cd-catatan').innerHTML = cat.slice(0, 3).map((r) => `<tr>${['tahun', 'sisa', 'keterangan'].map((k) =>
+      `<td>${petugas ? `<input data-k="${k}" value="${esc(r[k])}">` : esc(r[k] || '-')}</td>`).join('')}</tr>`).join('');
+    $('#cd-catatan-actions').classList.toggle('hidden', !petugas);
+    $('#cd-atasan').innerHTML = decisionBox(c, 'atasan');
+    $('#cd-pejabat').innerHTML = decisionBox(c, 'pejabat');
+    $('#cd-history').innerHTML = [...c.history].reverse().map((h) => `<li><b>${esc(h.aksi)}</b> · ${esc(h.by || '-')} · ${esc(fmtTime(h.at))}</li>`).join('');
+    const own = c.pemohon && c.pemohon.toLowerCase() === state.me.username.toLowerCase();
+    const waiting = c.status === 'menunggu atasan';
+    $('#cd-edit').classList.toggle('hidden', !(petugas || (own && waiting)));
+    $('#cd-delete').classList.toggle('hidden', !(['superadmin', 'admin'].includes(state.me.role) || (own && waiting)));
+    $('#cd-delete').textContent = own && waiting ? 'Batalkan pengajuan' : 'Hapus';
+  }
+  cdlg.addEventListener('submit', async (e) => {
+    const f = e.target.closest('form.decide');
+    if (!f) return;
+    e.preventDefault();
+    try {
+      const c = await api(`/cuti/${encodeURIComponent(cutiState.current.id)}/keputusan/${f.dataset.tahap}`, json('POST', Object.fromEntries(new FormData(f))));
+      renderCutiDetail(c);
+      toast('Keputusan disimpan');
+      loadCuti().catch(() => {});
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#cd-catatan-save').addEventListener('click', async () => {
+    const catatan = $$('#cd-catatan tr').map((tr) => Object.fromEntries($$('input', tr).map((i) => [i.dataset.k, i.value])))
+      .filter((r) => r.tahun || r.sisa || r.keterangan);
+    try {
+      renderCutiDetail(await api(`/cuti/${encodeURIComponent(cutiState.current.id)}`, json('PUT', { catatan })));
+      toast('Catatan cuti disimpan');
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#cd-catatan-saran').addEventListener('click', async () => {
+    const c = cutiState.current;
+    try {
+      const { items } = await api(`/cuti/saran-catatan?nip=${encodeURIComponent(c.nip)}&tahun=${(c.mulai || today()).slice(0, 4)}`);
+      $$('#cd-catatan tr').forEach((tr, i) => { if (items[i]) $$('input', tr).forEach((inp) => { inp.value = items[i][inp.dataset.k] ?? ''; }); });
+      toast('Sisa cuti dihitung dari cuti tahunan yang sudah disetujui. Periksa lalu simpan.');
+    } catch (err) { toast(err.message, true); }
+  });
+  $('#cd-print').addEventListener('click', () => window.open(`/cetak/cuti/${encodeURIComponent(cutiState.current.id)}`, '_blank'));
+  $('#cd-edit').addEventListener('click', () => openCutiForm(cutiState.current));
+  $('#cd-delete').addEventListener('click', async () => {
+    const c = cutiState.current;
+    if (!confirm(`${$('#cd-delete').textContent} cuti ${c.nomor} (${c.nama})?`)) return;
+    try {
+      await api(`/cuti/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+      cdlg.close();
+      toast('Pengajuan cuti dihapus');
+      await loadCuti();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Pegawai tidak memakai statistik surat; cek perubahan cuti dari perangkat lain secara berkala.
+  function pollCuti() {
+    clearTimeout(state.statsTimer);
+    state.statsTimer = setTimeout(() => {
+      if (!state.me) return;
+      if (state.view === 'cuti' && !$('#cuti-dialog').open) loadCuti().catch(() => {});
+      pollCuti();
+    }, 20000);
+  }
 
   // ---------- mulai ----------
   api('/config').then((c) => { $('#max-size').textContent = `(maks. ${c.maxFileMb} MB per berkas)`; }).catch(() => {});

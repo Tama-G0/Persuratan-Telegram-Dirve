@@ -1,6 +1,6 @@
 {
   "name": "persuratan-telegram-drive",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Sistem persuratan (surat masuk & keluar) yang menyimpan berkas dan datanya di Telegram",
   "main": "electron/main.js",
   "type": "commonjs",

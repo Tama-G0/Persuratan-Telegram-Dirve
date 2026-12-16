@@ -79,4 +79,125 @@ function renderDisposisi({ letter: l, settings, users }) {
   return page({ title: `Disposisi ${l.agenda}`, body });
 }
 
-module.exports = { renderAgenda, renderDisposisi };
+
+const JENIS_URUT = [
+  ['tahunan', '1. Cuti Tahunan'], ['besar', '2. Cuti Besar'],
+  ['sakit', '3. Cuti Sakit'], ['melahirkan', '4. Cuti Melahirkan'],
+  ['penting', '5. Cuti Karena Alasan Penting'], ['luar', '6. Cuti di Luar Tanggungan Negara'],
+];
+
+/** Formulir Permintaan dan Pemberian Cuti, mengikuti format formulir cuti pegawai. */
+function renderCuti({ cuti: c, settings: s }) {
+  const v = (on) => (on ? '&#10003;' : '');
+  const satuan = ['hari', 'bulan', 'tahun'].map((x) => (x === c.satuan ? `${x[0].toUpperCase()}${x.slice(1)}` : `<s>${x[0].toUpperCase()}${x.slice(1)}</s>`)).join('/');
+  const jenisRows = [0, 2, 4].map((i) => `<tr>
+      <td class="w35">${esc(JENIS_URUT[i][1])}</td><td class="chk">${v(c.jenis === JENIS_URUT[i][0])}</td>
+      <td class="w35">${esc(JENIS_URUT[i + 1][1])}</td><td class="chk">${v(c.jenis === JENIS_URUT[i + 1][0])}</td></tr>`).join('');
+  const cat = [...(c.catatan || [])];
+  while (cat.length < 3) cat.push({ tahun: '', sisa: '', keterangan: '' });
+  const lain = [['besar', '2. CUTI BESAR'], ['sakit', '3. CUTI SAKIT'], ['melahirkan', '4. CUTI MELAHIRKAN'], ['penting', '5. CUTI KARENA ALASAN PENTING'], ['luar', '6. CUTI DI LUAR TANGGUNGAN NEGARA']];
+  const catRows = [
+    `<tr><td colspan="2">1. CUTI TAHUNAN</td><td class="chk">${v(c.jenis === 'tahunan')}</td><td>${lain[0][1]}</td><td class="chk">${v(c.jenis === lain[0][0])}</td></tr>`,
+    `<tr><td class="c">Tahun</td><td class="c">Sisa</td><td class="c">Keterangan</td><td>${lain[1][1]}</td><td class="chk">${v(c.jenis === lain[1][0])}</td></tr>`,
+    ...cat.slice(0, 3).map((r, i) => `<tr><td class="c">${esc(r.tahun)}</td><td class="c">${esc(r.sisa)}</td><td class="c">${esc(r.keterangan)}</td><td>${lain[i + 2][1]}</td><td class="chk">${v(c.jenis === lain[i + 2][0])}</td></tr>`),
+  ].join('');
+  const keputusanTable = (d) => {
+    const k = d && d.keputusan;
+    return `<tr><th>DISETUJUI</th><th>PERUBAHAN ****</th><th>DITANGGUHKAN ****</th><th>TIDAK DISETUJUI ****</th></tr>
+      <tr class="tall"><td class="chk">${v(k === 'disetujui')}</td><td class="chk">${v(k === 'perubahan')}${k === 'perubahan' ? `<div class="al">${esc(d.alasan)}</div>` : ''}</td>
+      <td class="chk">${v(k === 'ditangguhkan')}${k === 'ditangguhkan' ? `<div class="al">${esc(d.alasan)}</div>` : ''}</td>
+      <td class="chk">${v(k === 'tidak disetujui')}${k === 'tidak disetujui' ? `<div class="al">${esc(d.alasan)}</div>` : ''}</td></tr>`;
+  };
+  const ttd = (title, nama, nip) => `<td colspan="2" class="blank"></td><td colspan="2" class="ttdc2">${title ? `${esc(title)},` : ''}<br><br><br><u>(${esc(nama || '..............................')})</u><br>NIP ${esc(nip || '')}</td>`;
+  const at = c.atasan || {};
+  const pj = c.pejabat || {};
+  const body = `
+<div class="kepada">
+  <div>${esc(s.cutiKota || '')}${s.cutiKota ? ', ' : ''}${esc(tgl(c.tanggalSurat || c.mulai))}</div><br>
+  <div>Kepada</div>
+  <div>Yth. ${esc(s.cutiKepada || '..............................')}</div>
+  <div style="padding-left:18px">di.</div>
+  <div style="padding-left:40px"><u>${esc(s.cutiDi || '..........')}</u></div>
+</div>
+<h2 class="judul">FORMULIR PERMINTAAN DAN PEMBERIAN CUTI</h2>
+
+<table class="f">
+  <tr><th colspan="4" class="sec">I.&nbsp;&nbsp; DATA PEGAWAI</th></tr>
+  <tr><td class="w15">Nama</td><td class="w35">${esc(c.nama)}</td><td class="w15">NIP/NUP</td><td>${esc(c.nip)}</td></tr>
+  <tr><td>Jabatan</td><td>${esc(c.jabatan)}</td><td>Masa Kerja</td><td>${esc(c.masaKerja)}</td></tr>
+  <tr><td>Unit Kerja</td><td colspan="3">${esc(c.unitKerja)}</td></tr>
+</table>
+
+<table class="f">
+  <tr><th colspan="4" class="sec">II.&nbsp;&nbsp; JENIS CUTI YANG DIAMBIL **</th></tr>
+  ${jenisRows}
+</table>
+
+<table class="f">
+  <tr><th class="sec">III.&nbsp;&nbsp; ALASAN CUTI</th></tr>
+  <tr><td>${esc(c.alasan)}</td></tr>
+</table>
+
+<table class="f">
+  <tr><th colspan="6" class="sec">IV.&nbsp;&nbsp; LAMANYA CUTI</th></tr>
+  <tr><td class="w10">Selama</td><td class="c">${esc(c.lama)} ${satuan} *</td><td class="c">Mulai Tanggal</td><td class="c">${esc(tgl(c.mulai))}</td><td class="c w5">s/d</td><td class="c">${esc(tgl(c.selesai))}</td></tr>
+</table>
+
+<table class="f">
+  <tr><th colspan="5" class="sec">V.&nbsp;&nbsp; CATATAN CUTI ***</th></tr>
+  ${catRows}
+</table>
+
+<table class="f">
+  <tr><th colspan="3" class="sec">VI.&nbsp;&nbsp; ALAMAT SELAMA MENJALANKAN CUTI</th></tr>
+  <tr><td class="c w35">Alamat Lengkap</td><td class="c w15">Telepon</td><td rowspan="2" class="ttdc">Hormat Saya,<br><br><br><br><u>(${esc(c.nama)})</u><br>NIP/NUP ${esc(c.nip)}</td></tr>
+  <tr class="tall"><td>${esc(c.alamat)}</td><td>${esc(c.telepon)}</td></tr>
+</table>
+
+<table class="f">
+  <tr><th colspan="4" class="sec">VII.&nbsp;&nbsp; PERTIMBANGAN ATASAN LANGSUNG **</th></tr>
+  ${keputusanTable(c.atasan)}
+  <tr>${ttd('', at.nama || s.atasanNama, at.nip || s.atasanNip)}</tr>
+</table>
+
+<table class="f">
+  <tr><th colspan="4" class="sec">VIII.&nbsp;&nbsp; KEPUTUSAN PEJABAT YANG BERWENANG MEMBERIKAN CUTI **</th></tr>
+  ${keputusanTable(c.pejabat)}
+  <tr>${ttd(pj.jabatan || s.pejabatJabatan || 'Direktur', pj.nama || s.pejabatNama, pj.nip || s.pejabatNip)}</tr>
+</table>
+
+<div class="catatan">
+  <b>Catatan :</b>
+  <table class="nb">
+    <tr><td>*</td><td>Coret yang tidak perlu</td></tr>
+    <tr><td>**</td><td>Pilih salah satu dengan memberi tanda centang (&#10003;)</td></tr>
+    <tr><td>***</td><td>diisi oleh pejabat yang menangani bidang kepegawaian sebelum Pegawai mengajukan Cuti</td></tr>
+    <tr><td>****</td><td>diberi tanda centang dan alasannya.</td></tr>
+    <tr><td colspan="2">N = Cuti tahun berjalan &nbsp;·&nbsp; N-1 = Sisa cuti 1 tahun sebelumnya &nbsp;·&nbsp; N-2 = Sisa cuti 2 tahun sebelumnya</td></tr>
+  </table>
+</div>
+<style>
+  @page { size: A4 portrait; margin: 9mm 12mm; }
+  body { font-size: 10pt; line-height: 1.25; }
+  .kepada { margin-left: 46%; line-height: 1.35; }
+  .judul { text-align: center; font-size: 12.5pt; font-weight: normal; margin: 8px 0 6px; }
+  table.f { width: 100%; border-collapse: collapse; margin-bottom: 5px; }
+  table.f th, table.f td { border: 1px solid #000; padding: 1px 5px; font-size: 9.5pt; font-weight: normal; text-align: left; }
+  table.f th.sec { font-weight: bold; }
+  table.f tr:first-child th.sec { border-bottom: 1px solid #000; }
+  table.f th:not(.sec) { text-align: center; background: none; }
+  .c { text-align: center !important; }
+  .chk { text-align: center !important; width: 60px; font-size: 12pt; }
+  .w5 { width: 5%; } .w10 { width: 10%; } .w15 { width: 15%; } .w35 { width: 35%; }
+  .tall td { height: 18px; vertical-align: top; }
+  .ttdc { text-align: center !important; vertical-align: top; }
+  .ttdc2 { text-align: center !important; padding-top: 6px !important; }
+  .blank { border-right: 1px solid #000; }
+  .al { font-size: 9pt; text-align: left; }
+  .catatan { font-size: 8.5pt; margin-left: 20px; }
+  table.nb td { border: 0; padding: 0 8px 0 0; font-size: 8.5pt; }
+</style>`;
+  return page({ title: `Formulir Cuti ${c.nama}`, body });
+}
+
+module.exports = { renderAgenda, renderDisposisi, renderCuti };

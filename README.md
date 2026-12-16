@@ -18,6 +18,12 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
   - *Staf*: catat, ubah, hapus surat, dan disposisi.
   - *Pimpinan*: melihat, mengubah status, dan memberi disposisi.
 - **Log aktivitas** (khusus Super Admin): siapa login, menambah, mengubah, menghapus surat, mengelola pengguna, dan mengubah pengaturan, lengkap dengan waktu. Bisa difilter per pengguna dan diekspor ke CSV. Setiap surat juga menyimpan **riwayat**-nya sendiri.
+- **Formulir cuti pegawai** (menu 📝 Cuti), mengikuti format *Formulir Permintaan dan Pemberian Cuti*:
+  - Pegawai mengisi data diri (tersimpan untuk pengajuan berikutnya), jenis cuti (tahunan, besar, sakit, melahirkan, alasan penting, di luar tanggungan negara), alasan, tanggal, dan alamat selama cuti. Lama cuti dihitung otomatis dalam hari kerja. Lampiran pendukung (mis. surat dokter) bisa diunggah.
+  - Petugas kepegawaian (Staf/Admin) mengisi **catatan cuti** (sisa cuti N-2, N-1, N). Tombol *Hitung otomatis* menghitung dari jatah tahunan dikurangi cuti tahunan yang sudah disetujui.
+  - **Pertimbangan atasan langsung** lalu **keputusan pejabat berwenang** (disetujui, perubahan, ditangguhkan, tidak disetujui + alasan) oleh Pimpinan/Admin.
+  - **Cetak formulir** satu halaman A4 lengkap dengan tanda centang, siap ditandatangani. Kota, tujuan surat, dan nama/NIP atasan serta pejabat diatur di Pengaturan.
+  - Peran **Pegawai**: hanya bisa mengajukan, melihat, mengubah, atau membatalkan cuti miliknya sendiri selama belum diproses. Pegawai tidak bisa melihat arsip surat.
 - **Bot pencarian di HP**: kirim `/cari undangan`, `/terbaru`, `/surat SM/0001/2026`, atau `/tenggat` ke bot di Telegram, lalu tekan tombol untuk menerima berkasnya. Hanya anggota channel penyimpanan yang bisa memakai bot, dan surat bersifat *rahasia* tidak ditampilkan.
 - Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 

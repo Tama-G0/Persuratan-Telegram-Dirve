@@ -4,7 +4,8 @@ const multer = require('multer');
 const { Readable } = require('stream');
 const { createAuth } = require('./auth');
 const { serveStatic } = require('./static');
-const { renderAgenda, renderDisposisi } = require('./print');
+const { renderAgenda, renderDisposisi, renderCuti } = require('./print');
+const { hariKerja } = require('./cuti');
 
 const ALLOWED_EXT = /\.(pdf|jpe?g|png|webp|heic|docx?|xlsx?|pptx?|odt|ods|txt|zip|rar)$/i;
 const PREVIEW_MIME = /^(application\/pdf|image\/(png|jpeg|webp))$/;
@@ -16,6 +17,9 @@ const CAN = {
   disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'],
   kelola: ['superadmin', 'admin'], // pengguna & pengaturan
   awasi: ['superadmin'], // log aktivitas
+  cuti: ['superadmin', 'admin', 'staf', 'pimpinan', 'pegawai'], // mengajukan cuti
+  cutiPetugas: ['superadmin', 'admin', 'staf'], // kepegawaian: lihat semua, isi catatan cuti
+  cutiPutus: ['superadmin', 'admin', 'pimpinan'], // pertimbangan atasan & keputusan pejabat
 };
 
 function createApp({ store, config }) {
@@ -74,6 +78,54 @@ function createApp({ store, config }) {
     if (!store.checkLogin(req.user.username, lama || '')) return res.status(400).json({ error: 'Password lama salah' });
     await store.updateUser(req.user.username, { password: baru || '' }, req.user);
     res.json({ ok: true });
+  });
+
+  // Pegawai hanya bisa memakai menu cuti.
+  api.use(['/letters', '/stats', '/nomor-baru'], allow('lihat'));
+
+  // ---------- cuti ----------
+  const canSeeAllCuti = (u) => CAN.cutiPetugas.includes(u.role) || CAN.cutiPutus.includes(u.role);
+  const cutiFor = (req) => {
+    const c = store.getCuti(req.params.id);
+    if (!c) { const e = new Error('Pengajuan cuti tidak ditemukan'); e.status = 404; throw e; }
+    if (!canSeeAllCuti(req.user) && String(c.pemohon).toLowerCase() !== req.user.username.toLowerCase()) {
+      const e = new Error('Anda tidak punya akses ke pengajuan ini'); e.status = 403; throw e;
+    }
+    return c;
+  };
+  api.get('/cuti', allow('cuti'), async (req, res) => {
+    await store.refresh().catch(() => {});
+    const all = canSeeAllCuti(req.user) && req.query.saya !== '1';
+    res.json({ items: store.listCuti({ user: req.user.username, all, q: req.query.q, status: req.query.status, tahun: req.query.tahun }), version: store.updatedAt });
+  });
+  api.get('/cuti/hari-kerja', allow('cuti'), (req, res) => res.json({ hari: hariKerja(req.query.mulai, req.query.selesai) }));
+  api.get('/cuti/saran-catatan', allow('cutiPetugas'), (req, res) => {
+    res.json({ items: store.saranCatatan(String(req.query.nip || ''), Number(req.query.tahun) || new Date().getFullYear()) });
+  });
+  api.get('/cuti/:id', allow('cuti'), (req, res) => res.json(cutiFor(req)));
+  api.post('/cuti', allow('cuti'), upload.array('berkas', 5), async (req, res) => {
+    res.status(201).json(await store.createCuti(req.body || {}, req.files, who(req)));
+  });
+  api.put('/cuti/:id', allow('cuti'), async (req, res) => {
+    cutiFor(req);
+    res.json(await store.updateCuti(req.params.id, req.body || {}, req.user));
+  });
+  api.post('/cuti/:id/keputusan/:tahap', allow('cutiPutus'), async (req, res) => {
+    res.json(await store.decideCuti(req.params.id, req.params.tahap, req.body || {}, req.user));
+  });
+  api.delete('/cuti/:id', allow('cuti'), async (req, res) => {
+    cutiFor(req);
+    await store.removeCuti(req.params.id, req.user);
+    res.json({ ok: true });
+  });
+  api.get('/cuti/:id/files/:fid', allow('cuti'), async (req, res) => {
+    const c = cutiFor(req);
+    const f = c.files.find((x) => x.id === req.params.fid);
+    if (!f) return res.status(404).json({ error: 'Berkas tidak ditemukan' });
+    const tgRes = await store.tg.fetchFile(f.fileId);
+    res.setHeader('Content-Type', f.mime || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${(f.name || 'lampiran').replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.name || 'lampiran')}`);
+    Readable.fromWeb(tgRes.body).pipe(res);
   });
 
   // Statistik juga dipakai antarmuka untuk mendeteksi perubahan dari perangkat lain.
@@ -202,11 +254,18 @@ function createApp({ store, config }) {
   app.use('/api', api);
 
   // Halaman cetak (buka di jendela baru, lalu Cetak / Simpan sebagai PDF)
-  app.get('/cetak/agenda', auth.require, (req, res) => {
+  app.get('/cetak/cuti/:id', auth.require, (req, res) => {
+    const c = store.getCuti(req.params.id);
+    if (!c) return res.status(404).type('text').send('Pengajuan cuti tidak ditemukan');
+    if (!canSeeAllCuti(req.user) && String(c.pemohon).toLowerCase() !== req.user.username.toLowerCase()) return res.status(403).type('text').send('Tidak ada akses');
+    res.type('html').send(renderCuti({ cuti: c, settings: store.settings }));
+  });
+  const lettersOnly = (req, res, next) => (CAN.lihat.includes(req.user.role) ? next() : res.status(403).type('text').send('Tidak ada akses'));
+  app.get('/cetak/agenda', auth.require, lettersOnly, (req, res) => {
     const f = filtersOf(req.query);
     res.type('html').send(renderAgenda({ items: store.list(f).reverse(), filters: f, settings: store.settings, user: req.user }));
   });
-  app.get('/cetak/disposisi/:id', auth.require, (req, res) => {
+  app.get('/cetak/disposisi/:id', auth.require, lettersOnly, (req, res) => {
     const l = store.get(req.params.id);
     if (!l) return res.status(404).type('text').send('Surat tidak ditemukan');
     res.type('html').send(renderDisposisi({ letter: l, settings: store.settings, users: store.users }));

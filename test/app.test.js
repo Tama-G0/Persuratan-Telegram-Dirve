@@ -62,7 +62,7 @@ test('login dengan password salah ditolak, benar diterima', async () => {
   const r = await login('admin', 'rahasia123');
   assert.strictEqual(r.status, 200);
   assert.match(r.headers.get('set-cookie'), /HttpOnly/);
-  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'superadmin' });
+  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'superadmin', profil: null });
 });
 
 let firstId;

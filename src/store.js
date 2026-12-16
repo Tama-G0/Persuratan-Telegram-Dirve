@@ -8,8 +8,9 @@ const INDEX_MARKER = '#INDEX_PERSURATAN';
 const JENIS = ['masuk', 'keluar'];
 const SIFAT = ['biasa', 'penting', 'segera', 'rahasia'];
 const STATUS = ['baru', 'diproses', 'selesai'];
-const ROLES = ['superadmin', 'admin', 'staf', 'pimpinan'];
-const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1 };
+const ROLES = ['superadmin', 'admin', 'staf', 'pimpinan', 'pegawai'];
+const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1, pegawai: 0 };
+const { installCuti, normalizeCuti, CUTI_SETTINGS } = require('./cuti');
 const MAX_ACTIVITY = 2000;
 const MAX_FILES = 10;
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
@@ -20,6 +21,7 @@ const DEFAULT_SETTINGS = {
   formatNomor: '{no}/{kode}/{instansi}/{bulan}/{tahun}',
   pengingatAktif: true,
   pengingatJam: 7,
+  ...CUTI_SETTINGS,
   updatedAt: '',
 };
 
@@ -66,6 +68,7 @@ class LetterStore {
     this.syncDelayMs = syncDelayMs;
     this.log = logger;
     this.letters = [];
+    this.cuti = [];
     this.deleted = {}; // { id: waktu dihapus }
     this.counters = {}; // { "masuk-2026": 12, "nomor-keluar-2026": 3 }
     this.users = {}; // { username_kecil: { username, nama, role, salt, hash, updatedAt, deletedAt } }
@@ -105,6 +108,7 @@ class LetterStore {
   static normalize(data) {
     const d = { ...data };
     d.letters = (Array.isArray(d.letters) ? d.letters : []).map((l) => normalizeLetter({ ...l }));
+    d.cuti = (Array.isArray(d.cuti) ? d.cuti : []).map((c) => normalizeCuti(c));
     d.users = { ...(d.users || {}) };
     if (d.account && !Object.keys(d.users).length) {
       // Migrasi dari versi dengan satu akun.
@@ -130,6 +134,7 @@ class LetterStore {
   _apply(raw) {
     const data = LetterStore.normalize(raw);
     this.letters = data.letters;
+    this.cuti = data.cuti;
     this.deleted = data.deleted;
     this.counters = data.counters;
     this.users = data.users;
@@ -151,12 +156,13 @@ class LetterStore {
       activity: this.activity,
       deleted: this.deleted,
       letters: this.letters,
+      cuti: this.cuti,
     };
   }
 
   _fingerprint(data) {
     const d = data ? LetterStore.normalize(data) : this._serialize();
-    return JSON.stringify([d.letters, d.deleted, d.counters, d.users, d.settings, d.meta, d.activity]);
+    return JSON.stringify([d.letters, d.cuti, d.deleted, d.counters, d.users, d.settings, d.meta, d.activity]);
   }
 
   /**
@@ -179,6 +185,9 @@ class LetterStore {
     for (const [k, v] of Object.entries(this.meta)) if (!meta[k] || String(v) > String(meta[k])) meta[k] = v;
 
     this.letters = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
+    const cutiById = new Map();
+    for (const c of [...remote.cuti, ...this.cuti]) cutiById.set(c.id, newer(c, cutiById.get(c.id)));
+    this.cuti = [...cutiById.values()].filter((c) => !deleted[c.id] || deleted[c.id] < (c.updatedAt || ''));
     this.deleted = deleted;
     this.counters = counters;
     this.users = users;
@@ -323,7 +332,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, profil: u.profil || null } : null;
   }
 
   checkLogin(username, password) {
@@ -447,6 +456,14 @@ class LetterStore {
         s.formatNomor = f;
       }
       if (input.pengingatAktif !== undefined) s.pengingatAktif = !!input.pengingatAktif;
+      for (const k of Object.keys(CUTI_SETTINGS)) {
+        if (input[k] === undefined) continue;
+        if (k === 'jatahCutiTahunan') {
+          const n = Number(input[k]);
+          if (!(n >= 0 && n <= 365)) throw httpError(400, 'Jatah cuti tahunan tidak valid');
+          s[k] = n;
+        } else s[k] = str(input[k], 200);
+      }
       if (input.pengingatJam !== undefined) {
         const j = Number(input.pengingatJam);
         if (!(j >= 0 && j <= 23)) throw httpError(400, 'Jam pengingat 0–23');
@@ -552,12 +569,12 @@ class LetterStore {
     return s;
   }
 
-  async _upload(letter, file, user) {
+  async _upload(letter, file, user, captionText = null) {
     const msg = await this.tg.sendDocument(this.chatId, {
       buffer: file.buffer,
       filename: file.originalname,
       mimetype: file.mimetype,
-      caption: caption(letter),
+      caption: captionText || caption(letter),
     });
     const doc = msg.document || {};
     return {
@@ -844,6 +861,8 @@ function caption(l) {
   lines.push(`ID: ${l.id}`);
   return lines.join('\n').slice(0, 1024);
 }
+
+installCuti(LetterStore);
 
 module.exports = {
   LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,

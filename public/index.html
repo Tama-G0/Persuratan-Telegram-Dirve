@@ -24,7 +24,10 @@
     <header class="topbar">
       <div class="brand">📨 <span id="brand-name">Sistem Persuratan</span></div>
       <nav class="topnav">
-        <button id="report-btn" class="btn ghost small">🖨 Laporan</button>
+        <button id="nav-surat" class="btn ghost small navtab active" data-perm="lihat">📨 Surat</button>
+        <button id="nav-cuti" class="btn ghost small navtab">📝 Cuti</button>
+        <span class="navsep"></span>
+        <button id="report-btn" class="btn ghost small" data-perm="lihat">🖨 Laporan</button>
         <button id="users-btn" class="btn ghost small" data-perm="kelola">👥 Pengguna</button>
         <button id="settings-btn" class="btn ghost small" data-perm="kelola">⚙ Pengaturan</button>
         <button id="activity-btn" class="btn ghost small" data-perm="awasi">🛡 Log Aktivitas</button>
@@ -36,7 +39,7 @@
       </div>
     </header>
 
-    <main class="container">
+    <main class="container" id="letters-view">
       <section class="stats">
         <button class="stat" data-quick=""><span class="stat-label">Total surat</span><span id="st-total" class="stat-value">0</span></button>
         <button class="stat" data-quick="masuk"><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></button>
@@ -95,6 +98,40 @@
             <tbody id="letters-body"></tbody>
           </table>
           <p id="empty" class="empty hidden"></p>
+        </div>
+      </section>
+    </main>
+
+    <main class="container hidden" id="cuti-view">
+      <section class="card">
+        <div class="toolbar">
+          <div class="tabs" id="cuti-tabs">
+            <button class="tab active" data-scope="semua" id="cuti-tab-all">Semua pengajuan</button>
+            <button class="tab" data-scope="saya">Pengajuan saya</button>
+          </div>
+          <div class="toolbar-actions">
+            <button id="cuti-add" class="btn primary">+ Ajukan Cuti</button>
+          </div>
+        </div>
+        <form id="cuti-filter" class="filters" style="grid-template-columns: 1fr 200px 120px auto">
+          <input name="q" type="search" placeholder="Cari nama, NIP, alasan…">
+          <select name="status">
+            <option value="">Semua status</option>
+            <option value="menunggu">Menunggu keputusan</option>
+            <option value="disetujui">Disetujui</option>
+            <option value="perubahan">Perubahan</option>
+            <option value="ditangguhkan">Ditangguhkan</option>
+            <option value="tidak disetujui">Tidak disetujui</option>
+          </select>
+          <input name="tahun" type="number" min="2000" max="2100" placeholder="Tahun">
+          <button type="reset" class="btn ghost">Reset</button>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Nomor</th><th>Pegawai</th><th>Jenis cuti</th><th>Tanggal</th><th>Lama</th><th>Status</th><th class="right">Aksi</th></tr></thead>
+            <tbody id="cuti-body"></tbody>
+          </table>
+          <p id="cuti-empty" class="empty hidden">Belum ada pengajuan cuti.</p>
         </div>
       </section>
     </main>
@@ -196,7 +233,7 @@
   <dialog id="users-dialog" class="wide">
     <div class="dialog-body">
       <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
-      <p class="muted">Super Admin: pengontrol aplikasi, satu-satunya yang bisa mengelola Admin dan melihat log aktivitas. Admin: kelola surat, pengguna Staf/Pimpinan, dan pengaturan. Staf: catat, ubah, hapus surat, dan disposisi. Pimpinan: melihat, mengubah status, dan memberi disposisi.</p>
+      <p class="muted">Super Admin: pengontrol aplikasi, satu-satunya yang bisa mengelola Admin dan melihat log aktivitas. Admin: kelola surat, pengguna Staf/Pimpinan, dan pengaturan. Staf: catat, ubah, hapus surat, dan disposisi. Pimpinan: melihat, mengubah status, memberi disposisi, dan memutuskan cuti. Pegawai: hanya mengajukan cuti.</p>
       <table>
         <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
         <tbody id="users-body"></tbody>
@@ -243,6 +280,16 @@
         <p class="full muted small-note">Kode format: <code>{no}</code> nomor urut per tahun, <code>{kode}</code> klasifikasi surat, <code>{instansi}</code> kode instansi, <code>{bulan}</code> bulan romawi, <code>{bulan_angka}</code>, <code>{tahun}</code>. Contoh hasil: <b id="format-preview"></b></p>
         <label class="check full"><input type="checkbox" name="pengingatAktif"> Kirim pengingat tenggat harian ke channel Telegram</label>
         <label>Jam pengingat (0–23)<input name="pengingatJam" type="number" min="0" max="23"></label>
+        <h3 class="full sub-h">Formulir cuti</h3>
+        <label>Kota (tempat surat)<input name="cutiKota" maxlength="100" placeholder="mis. Sukamara"></label>
+        <label>Jatah cuti tahunan (hari)<input name="jatahCutiTahunan" type="number" min="0" max="365"></label>
+        <label>Kepada Yth.<input name="cutiKepada" maxlength="200" placeholder="mis. Direktur Politeknik Negeri ..."></label>
+        <label>di (kota tujuan)<input name="cutiDi" maxlength="100"></label>
+        <label>Nama atasan langsung<input name="atasanNama" maxlength="150"></label>
+        <label>NIP atasan langsung<input name="atasanNip" maxlength="40"></label>
+        <label>Jabatan pejabat berwenang<input name="pejabatJabatan" maxlength="100" placeholder="Direktur"></label>
+        <label>Nama pejabat berwenang<input name="pejabatNama" maxlength="150"></label>
+        <label>NIP pejabat berwenang<input name="pejabatNip" maxlength="40"></label>
       </div>
       <p class="muted small-note">📱 Bot pencarian: buka bot Anda di Telegram lalu kirim <code>/cari kata</code>, <code>/terbaru</code>, <code>/surat SM/0001/2026</code>, atau <code>/tenggat</code>. Hanya anggota channel penyimpanan yang bisa memakai bot.</p>
       <p id="settings-error" class="error"></p>
@@ -290,6 +337,72 @@
         <button type="submit" class="btn primary">Buka laporan</button>
       </div>
     </form>
+  </dialog>
+
+
+  <!-- Pengajuan cuti -->
+  <dialog id="cuti-dialog" class="wide">
+    <form id="cuti-form" class="dialog-body">
+      <h2 id="cuti-dialog-title">Ajukan Cuti</h2>
+      <h3 class="sub-h">I. Data pegawai</h3>
+      <div class="grid g3">
+        <label>Nama<input name="nama" required maxlength="150"></label>
+        <label>NIP / NUP<input name="nip" required maxlength="40"></label>
+        <label>Jabatan<input name="jabatan" maxlength="150"></label>
+        <label>Masa kerja<input name="masaKerja" maxlength="60" placeholder="mis. 1 Tahun"></label>
+        <label class="span2">Unit kerja<input name="unitKerja" maxlength="150"></label>
+      </div>
+      <h3 class="sub-h">II. Jenis cuti</h3>
+      <div class="jenis-grid" id="jenis-grid"></div>
+      <h3 class="sub-h">III–IV. Alasan &amp; lamanya cuti</h3>
+      <div class="grid g3">
+        <label class="span3">Alasan cuti<input name="alasan" required maxlength="500"></label>
+        <label>Mulai tanggal<input name="mulai" type="date" required></label>
+        <label>Sampai tanggal<input name="selesai" type="date" required></label>
+        <label>Lama
+          <span class="row2"><input name="lama" type="number" min="1" required><select name="satuan"><option value="hari">Hari</option><option value="bulan">Bulan</option><option value="tahun">Tahun</option></select></span>
+          <small class="muted" id="lama-hint"></small>
+        </label>
+      </div>
+      <h3 class="sub-h">VI. Alamat selama cuti</h3>
+      <div class="grid g3">
+        <label class="span2">Alamat lengkap<input name="alamat" maxlength="300"></label>
+        <label>Telepon<input name="telepon" maxlength="40"></label>
+        <label>Tanggal surat<input name="tanggalSurat" type="date"></label>
+        <label class="span2" id="cuti-file-wrap">Lampiran pendukung (opsional, mis. surat dokter)<input name="berkas" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,image/*"></label>
+      </div>
+      <p id="cuti-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" id="cuti-save" class="btn primary">Ajukan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Detail cuti -->
+  <dialog id="cuti-detail" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2 id="cd-title"></h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <div class="cuti-detail">
+        <div>
+          <dl id="cd-meta" class="cd-meta"></dl>
+          <h3 class="sub-h">V. Catatan cuti tahunan <small class="muted">(diisi petugas kepegawaian)</small></h3>
+          <table class="mini"><thead><tr><th>Tahun</th><th>Sisa</th><th>Keterangan</th></tr></thead><tbody id="cd-catatan"></tbody></table>
+          <div class="row-actions" id="cd-catatan-actions"><button type="button" class="btn ghost small" id="cd-catatan-save">Simpan catatan</button><button type="button" class="btn ghost small" id="cd-catatan-saran">Hitung otomatis</button></div>
+          <h3 class="sub-h">Riwayat</h3>
+          <ul id="cd-history" class="history"></ul>
+        </div>
+        <div>
+          <div class="decision" id="cd-atasan"></div>
+          <div class="decision" id="cd-pejabat"></div>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cd-delete" class="btn danger">Batalkan pengajuan</button>
+        <button type="button" id="cd-edit" class="btn ghost">Ubah</button>
+        <button type="button" id="cd-print" class="btn primary">🖨 Cetak formulir</button>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" class="toast hidden"></div>
