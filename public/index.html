@@ -62,6 +62,7 @@
           <button id="nav-surat" class="side-item" data-menu-jenis="">📨 Semua Surat</button>
           <button class="side-item" data-menu-jenis="masuk">📥 Surat Masuk</button>
           <button class="side-item" data-menu-jenis="keluar">📤 Surat Keluar</button>
+          <button class="side-item" id="nav-untuk" data-menu-untuk="1">📌 Disposisi untuk Saya</button>
           <div id="side-ruang" class="side-ruang hidden">
             <div class="side-label">Ruang surat</div>
             <button class="side-item" data-menu-ruang="">🗂 Semua ruang</button>
@@ -105,6 +106,7 @@
           <button class="stat c-masuk" data-quick="masuk"><span class="stat-ico">📥</span><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></button>
           <button class="stat c-keluar" data-quick="keluar"><span class="stat-ico">📤</span><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></button>
           <button class="stat c-belum" data-quick="belum"><span class="stat-ico">⏳</span><span class="stat-label">Belum selesai</span><span id="st-belum" class="stat-value">0</span></button>
+          <button class="stat c-untuk" data-quick="untuk"><span class="stat-ico">📌</span><span class="stat-label">Disposisi untuk saya</span><span id="st-untuk" class="stat-value">0</span></button>
           <button class="stat warn c-tenggat" data-quick="tenggat"><span class="stat-ico">⏰</span><span class="stat-label">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
         </div>
       </section>
@@ -140,6 +142,7 @@
           <label class="inline">Dari <input name="dari" type="date"></label>
           <label class="inline">Sampai <input name="sampai" type="date"></label>
           <input type="hidden" name="tenggat">
+          <input type="hidden" name="untukSaya">
           <button type="reset" class="btn ghost">Reset</button>
         </form>
 
@@ -275,7 +278,8 @@
           <h3>Disposisi</h3>
           <div id="dispo-list" class="dispo-list"></div>
           <form id="dispo-form" class="dispo-form" data-perm="disposisi">
-            <input name="kepada" placeholder="Diteruskan kepada (mis. Kasubag Umum)" required maxlength="150">
+            <select name="tujuan" id="dispo-tujuan" required></select>
+            <input name="kepada" id="dispo-kepada" class="hidden" placeholder="Diteruskan kepada (mis. Kasubag Umum)" maxlength="150">
             <textarea name="instruksi" rows="2" placeholder="Instruksi (mis. Hadiri dan laporkan)" required maxlength="1000"></textarea>
             <div class="row">
               <label class="inline">Batas <input name="batas" type="date"></label>
@@ -301,9 +305,9 @@
   <dialog id="users-dialog" class="wide">
     <div class="dialog-body">
       <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
-      <p class="muted">Super Admin: pengontrol aplikasi, satu-satunya yang bisa mengelola Admin dan melihat log aktivitas. Admin: kelola surat, pengguna Staf/Pimpinan, dan pengaturan. Staf: catat, ubah, hapus surat, dan disposisi. Pimpinan: melihat, mengubah status, memberi disposisi, dan memutuskan cuti. Pegawai: hanya mengajukan cuti.</p>
+      <p class="muted small-note"><b>Super Admin</b>: semua surat, log, cadangan. <b>Admin</b>: semua surat umum, pengguna, pengaturan, hapus surat. <b>Admin Umum / Staf</b>: melihat surat umum, mencatat, dan hanya mengubah surat yang ia catat. <b>Admin Prodi</b>: hanya surat unitnya (isi kolom Unit, mis. ASP/TI), surat yang ia catat, dan yang didisposisikan kepadanya. <b>Admin Kerjasama</b>: hanya ruang Kerjasama. <b>Pimpinan</b>: melihat, mengubah status, disposisi, memutuskan cuti. <b>Pegawai</b>: hanya cuti. Surat <b>Rahasia</b> hanya untuk Pimpinan, Admin, pencatat, dan penerima disposisi. Centang <b>Kepegawaian</b> untuk petugas yang mengelola semua cuti.</p>
       <table>
-        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
+        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Kepegawaian</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
         <tbody id="users-body"></tbody>
       </table>
       <h3>Tambah pengguna</h3>
@@ -311,9 +315,12 @@
         <input name="username" placeholder="username" required>
         <input name="nama" placeholder="Nama lengkap">
         <select name="role"></select>
+        <input name="unit" placeholder="Unit (mis. ASP)" maxlength="60" list="unit-list">
+        <label class="check" title="Petugas kepegawaian: melihat semua cuti"><input type="checkbox" name="kepegawaian" value="true"> Kepegawaian</label>
         <input name="password" type="password" placeholder="password (min. 6)" minlength="6" required autocomplete="new-password">
         <button class="btn primary" type="submit">Tambah</button>
       </form>
+      <datalist id="unit-list"></datalist>
       <p id="users-error" class="error"></p>
     </div>
   </dialog>
@@ -410,6 +417,7 @@
         <label>Jabatan pejabat berwenang<input name="pejabatJabatan" maxlength="100" placeholder="Direktur"></label>
         <label>Nama pejabat berwenang<input name="pejabatNama" maxlength="150"></label>
         <label>NIP pejabat berwenang<input name="pejabatNip" maxlength="40"></label>
+        <label>Akun pejabat yang memutuskan cuti<select name="pejabatUser" id="pejabat-user"><option value="">— Semua Pimpinan —</option></select></label>
       </div>
       <p class="muted small-note">📱 Bot pencarian: buka bot Anda di Telegram lalu kirim <code>/cari kata</code>, <code>/terbaru</code>, <code>/surat SM/0001/2026</code>, atau <code>/tenggat</code>. Hanya anggota channel penyimpanan yang bisa memakai bot.</p>
       <p id="settings-error" class="error"></p>
@@ -472,6 +480,7 @@
         <label>Jabatan<input name="jabatan" maxlength="150"></label>
         <label>Masa kerja<input name="masaKerja" maxlength="60" placeholder="mis. 1 Tahun"></label>
         <label class="span2">Unit kerja<input name="unitKerja" maxlength="150"></label>
+        <label class="span3">Atasan langsung (yang memberi pertimbangan)<select name="atasanUser" id="cuti-atasan"><option value="">— Semua Pimpinan —</option></select></label>
       </div>
       <h3 class="sub-h">II. Jenis cuti</h3>
       <div class="jenis-grid" id="jenis-grid"></div>

@@ -12,18 +12,26 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 - **Nomor surat keluar otomatis** sesuai format instansi, mis. `{no}/{kode}/{instansi}/{bulan}/{tahun}` → `001/UND/DISDIK/XII/2026` (diatur di **Pengaturan**).
 - **Tenggat & pengingat**: setiap pagi (jam bisa diatur) aplikasi mengirim daftar surat/disposisi yang tenggatnya hari ini, besok, atau sudah lewat ke channel Telegram.
 - **Laporan**: cetak **buku agenda** per periode (bulan ini, bulan lalu, tahun ini, atau rentang bebas), lalu simpan sebagai PDF. Ekspor CSV juga tersedia.
-- **Banyak pengguna & peran**:
-  - *Super Admin*: pengontrol aplikasi. Akun pertama yang dibuat di Pengaturan Awal. Hanya Super Admin yang bisa menambah, mengubah, atau menghapus Admin, dan akunnya tidak bisa diganggu Admin lain. Harus selalu ada minimal satu Super Admin.
-  - *Admin*: kelola surat ruang umum, pengguna (selain Admin/Super Admin), dan pengaturan.
-  - *Admin Umum* dan *Admin Prodi*: catat, ubah, hapus surat ruang umum, disposisi, dan petugas catatan cuti.
-  - *Admin Kerjasama*: punya **ruang surat Kerjasama** sendiri. Surat yang ia catat otomatis masuk ruang ini dengan nomor agenda sendiri (`KS-SM/0001/2026`, `KS-SK/0001/2026`) dan ia hanya melihat surat Kerjasama. Selain Super Admin, tidak ada peran lain yang bisa melihat, mencari, mengunduh, atau mencetak surat Kerjasama. Di Telegram, keterangan berkasnya dibuat minimal (hanya nomor agenda), dan bot pencarian serta pengingat tidak menampilkannya.
-  - *Staf*: catat, ubah, hapus surat ruang umum, dan disposisi.
-  - *Pimpinan*: melihat, mengubah status, dan memberi disposisi.
+- **Banyak pengguna & peran** (diatur per akun di menu Pengguna, termasuk **Unit** seperti ASP/TI dan centang **Kepegawaian**):
+
+  | Peran | Melihat surat | Mencatat / mengubah | Menghapus |
+  |---|---|---|---|
+  | Super Admin | Semua ruang | Semua | Ya |
+  | Admin | Semua surat umum | Semua surat umum | Ya |
+  | Admin Umum, Staf | Semua surat umum | Mencatat; mengubah hanya surat yang ia catat | Tidak |
+  | Admin Prodi | Surat unitnya, yang ia catat, dan yang didisposisikan ke akun/unitnya | Mencatat; mengubah hanya surat yang ia catat | Tidak |
+  | Admin Kerjasama | Hanya ruang Kerjasama (nomor `KS-...`) | Semua surat Kerjasama | Surat Kerjasama |
+  | Pimpinan | Semua surat umum | Hanya status & disposisi | Tidak |
+  | Pegawai | Tidak ada (hanya cuti) | - | - |
+
+  - Surat bersifat **Rahasia** hanya terlihat oleh Super Admin, Admin, Pimpinan, pencatatnya, dan penerima disposisinya.
+  - Hanya Super Admin yang bisa mengelola akun Admin dan melihat log aktivitas; harus selalu ada minimal satu Super Admin.
+- **Disposisi ke akun atau unit**: pilih penerima dari daftar akun/unit (atau tulis sendiri). Penerima melihat surat itu di menu **📌 Disposisi untuk Saya** dan bisa mencatat tindak lanjutnya.
 - **Log aktivitas** (khusus Super Admin): siapa login, menambah, mengubah, menghapus surat, mengelola pengguna, dan mengubah pengaturan, lengkap dengan waktu. Bisa difilter per pengguna dan diekspor ke CSV. Setiap surat juga menyimpan **riwayat**-nya sendiri.
 - **Formulir cuti pegawai** (menu 📝 Cuti), mengikuti format *Formulir Permintaan dan Pemberian Cuti*:
   - Pegawai mengisi data diri (tersimpan untuk pengajuan berikutnya), jenis cuti (tahunan, besar, sakit, melahirkan, alasan penting, di luar tanggungan negara), alasan, tanggal, dan alamat selama cuti. Lama cuti dihitung otomatis dalam hari kerja. Lampiran pendukung (mis. surat dokter) bisa diunggah.
-  - Petugas kepegawaian (Staf/Admin) mengisi **catatan cuti** (sisa cuti N-2, N-1, N). Tombol *Hitung otomatis* menghitung dari jatah tahunan dikurangi cuti tahunan yang sudah disetujui.
-  - **Pertimbangan atasan langsung** lalu **keputusan pejabat berwenang** (disetujui, perubahan, ditangguhkan, tidak disetujui + alasan) oleh Pimpinan/Admin.
+  - Hanya **petugas kepegawaian** (akun yang dicentang *Kepegawaian*, serta Admin/Super Admin) yang melihat semua pengajuan dan mengisi **catatan cuti** (sisa cuti N-2, N-1, N). Tombol *Hitung otomatis* menghitung dari jatah tahunan dikurangi cuti tahunan yang sudah disetujui.
+  - Pegawai memilih **atasan langsung**-nya; hanya atasan itu yang melihat dan memberi **pertimbangan**. **Keputusan pejabat berwenang** diberikan oleh akun pejabat yang dipilih di Pengaturan (bila kosong: semua Pimpinan). Pilihan keputusan: disetujui, perubahan, ditangguhkan, tidak disetujui + alasan.
   - **Cetak formulir** satu halaman A4 lengkap dengan tanda centang, siap ditandatangani. Kota, tujuan surat, dan nama/NIP atasan serta pejabat diatur di Pengaturan.
   - Peran **Pegawai**: hanya bisa mengajukan, melihat, mengubah, atau membatalkan cuti miliknya sendiri selama belum diproses. Pegawai tidak bisa melihat arsip surat.
 - **Bot pencarian di HP**: kirim `/cari undangan`, `/terbaru`, `/surat SM/0001/2026`, atau `/tenggat` ke bot di Telegram, lalu tekan tombol untuk menerima berkasnya. Hanya anggota channel penyimpanan yang bisa memakai bot, dan surat bersifat *rahasia* tidak ditampilkan.

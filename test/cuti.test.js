@@ -36,12 +36,14 @@ before(async () => {
   await store.addUser({ username: 'pegawai1', nama: 'Pegawai Satu', role: 'pegawai', password: 'pegawai1' });
   await store.addUser({ username: 'pegawai2', role: 'pegawai', password: 'pegawai2' });
   await store.addUser({ username: 'kepala', role: 'pimpinan', password: 'kepala1' });
-  await store.addUser({ username: 'petugas', role: 'staf', password: 'staf123' });
+  await store.addUser({ username: 'petugas', role: 'staf', password: 'staf123', kepegawaian: true });
+  await store.addUser({ username: 'stafbiasa', role: 'staf', password: 'staf123' });
+  await store.addUser({ username: 'kepala2', role: 'pimpinan', password: 'kepala2' });
   await store.updateSettings({ cutiKota: 'Kota Contoh', cutiKepada: 'Direktur Contoh', atasanNama: 'Atasan Contoh', atasanNip: '111', pejabatNama: 'Direktur X', pejabatNip: '222', jatahCutiTahunan: 12 });
   const app = createApp({ store, config: { sessionSecret: 'y'.repeat(32), maxFileMb: 1 } });
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
-  for (const [u, p] of [['admin', 'rahasia123'], ['pegawai1', 'pegawai1'], ['pegawai2', 'pegawai2'], ['kepala', 'kepala1'], ['petugas', 'staf123']]) await login(u, p);
+  for (const [u, p] of [['admin', 'rahasia123'], ['pegawai1', 'pegawai1'], ['pegawai2', 'pegawai2'], ['kepala', 'kepala1'], ['petugas', 'staf123'], ['stafbiasa', 'staf123'], ['kepala2', 'kepala2']]) await login(u, p);
 });
 after(() => { server.close(); tg.server.close(); });
 
@@ -88,6 +90,9 @@ test('pegawai lain tidak bisa melihat pengajuan orang lain', async () => {
   assert.strictEqual((await req(`/cetak/cuti/${cutiId}`, {}, 'pegawai2')).status, 403);
   // Petugas melihat semua.
   assert.strictEqual((await (await req('/api/cuti', {}, 'petugas')).json()).items.length, 1);
+  // Staf yang bukan petugas kepegawaian tidak melihat cuti orang lain.
+  assert.strictEqual((await (await req('/api/cuti', {}, 'stafbiasa')).json()).items.length, 0);
+  assert.strictEqual((await req(`/api/cuti/${cutiId}`, {}, 'stafbiasa')).status, 403);
 });
 
 test('alur keputusan: atasan lalu pejabat', async () => {
@@ -146,4 +151,23 @@ test('pembatalan oleh pemohon selama menunggu; data cuti tersinkron ke Telegram'
   assert.strictEqual(fresh.cuti.length, 1);
   assert.strictEqual(fresh.getCuti(cutiId).status, 'disetujui');
   assert.ok(fresh.activity.some((a) => a.aksi === 'cuti diputuskan'));
+});
+
+test('atasan langsung dipilih: hanya atasan itu yang bisa memberi pertimbangan', async () => {
+  const atasan = (await (await req('/api/cuti/atasan', {}, 'pegawai1')).json()).items.map((u) => u.username);
+  assert.ok(atasan.includes('kepala') && atasan.includes('kepala2') && !atasan.includes('petugas'));
+  assert.strictEqual((await req('/api/cuti', json('POST', pengajuan({ atasanUser: 'petugas', mulai: '2026-08-03', selesai: '2026-08-03' })), 'pegawai1')).status, 400);
+  const c = await (await req('/api/cuti', json('POST', pengajuan({ atasanUser: 'kepala2', mulai: '2026-08-03', selesai: '2026-08-03' })), 'pegawai1')).json();
+  assert.strictEqual(c.atasanUser, 'kepala2');
+  // Pimpinan lain tidak bisa memberi pertimbangan atasan.
+  assert.strictEqual((await req(`/api/cuti/${c.id}/keputusan/atasan`, json('POST', { keputusan: 'disetujui' }), 'kepala')).status, 403);
+  const mine = (await (await req('/api/cuti', {}, 'kepala2')).json()).items.find((x) => x.id === c.id);
+  assert.ok(mine && mine.bisa.atasan);
+  const r = await req(`/api/cuti/${c.id}/keputusan/atasan`, json('POST', { keputusan: 'disetujui' }), 'kepala2');
+  assert.strictEqual((await r.json()).status, 'menunggu pejabat');
+  // Pejabat berwenang ditetapkan di pengaturan.
+  await store.updateSettings({ pejabatUser: 'kepala' });
+  assert.strictEqual((await req(`/api/cuti/${c.id}/keputusan/pejabat`, json('POST', { keputusan: 'disetujui' }), 'kepala2')).status, 403);
+  assert.strictEqual((await (await req(`/api/cuti/${c.id}/keputusan/pejabat`, json('POST', { keputusan: 'disetujui' }), 'kepala')).json()).status, 'disetujui');
+  await store.updateSettings({ pejabatUser: '' });
 });

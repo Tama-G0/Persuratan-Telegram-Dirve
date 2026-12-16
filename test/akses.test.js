@@ -1,0 +1,101 @@
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { startFakeTelegram } = require('./fake-telegram');
+const { TelegramClient } = require('../src/telegram');
+const { LetterStore } = require('../src/store');
+const { createApp } = require('../src/app');
+
+let tg, server, base, store;
+const cookies = {};
+const silent = { info() {}, warn() {}, error() {} };
+const req = (p, opts = {}, as = 'admin') => fetch(`${base}${p}`, { redirect: 'manual', ...opts, headers: { ...(opts.headers || {}), ...(cookies[as] ? { cookie: cookies[as] } : {}) } });
+const json = (method, body) => ({ method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+function form(o = {}) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries({ jenis: 'masuk', nomor: 'N/1', tanggal: '2026-12-01', tanggalDiterima: '2026-12-01', pihak: 'Dinas', perihal: 'Surat', sifat: 'biasa', ...o })) fd.append(k, v);
+  fd.append('berkas', new Blob(['%PDF'], { type: 'application/pdf' }), 's.pdf');
+  return fd;
+}
+const add = async (as, o) => { const r = await req('/api/letters', { method: 'POST', body: form(o) }, as); assert.strictEqual(r.status, 201, await r.clone().text()); return r.json(); };
+const ids = async (as, q = '') => (await (await req(`/api/letters${q}`, {}, as)).json()).items.map((l) => l.id);
+
+before(async () => {
+  tg = await startFakeTelegram();
+  store = new LetterStore({ telegram: new TelegramClient({ token: tg.token, apiBase: tg.base }), chatId: '-100', dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'akses-')), syncDelayMs: 50, logger: silent });
+  await store.init();
+  await store.bootstrapAdmin({ username: 'admin', password: 'rahasia123' });
+  const users = [['umum', 'admin_umum', 'Umum'], ['asp', 'admin_prodi', 'ASP'], ['tiprodi', 'admin_prodi', 'TI'], ['staf1', 'staf', ''], ['staf2', 'staf', ''], ['kepala', 'pimpinan', '']];
+  for (const [u, role, unit] of users) await store.addUser({ username: u, nama: `Nama ${u}`, role, unit, password: 'rahasia123' });
+  const app = createApp({ store, config: { sessionSecret: 'z'.repeat(32), maxFileMb: 1 } });
+  await new Promise((r) => { server = app.listen(0, r); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  for (const u of ['admin', ...users.map((x) => x[0])]) {
+    const r = await req('/api/login', json('POST', { username: u, password: 'rahasia123' }), null);
+    cookies[u] = r.headers.get('set-cookie').split(';')[0];
+  }
+});
+after(() => { server.close(); tg.server.close(); });
+
+let sAsp, sTi, sUmum, sRahasia;
+test('Admin Prodi hanya melihat surat unitnya; yang lain melihat semua surat umum', async () => {
+  sAsp = await add('asp', { perihal: 'Surat ASP' });
+  sTi = await add('tiprodi', { perihal: 'Surat TI' });
+  sUmum = await add('umum', { perihal: 'Surat umum' });
+  assert.strictEqual(sAsp.unit, 'ASP');
+  assert.deepStrictEqual(await ids('asp'), [sAsp.id]);
+  assert.deepStrictEqual(await ids('tiprodi'), [sTi.id]);
+  assert.strictEqual((await req(`/api/letters/${sTi.id}`, {}, 'asp')).status, 404);
+  for (const u of ['umum', 'staf1', 'kepala', 'admin']) assert.strictEqual((await ids(u)).length, 3, u);
+  assert.strictEqual((await (await req('/api/stats', {}, 'asp')).json()).total, 1);
+});
+
+test('ubah hanya oleh pencatat/Admin, hapus hanya Admin', async () => {
+  let r = await req(`/api/letters/${sUmum.id}`, json('PUT', { perihal: 'Diubah staf' }), 'staf1');
+  assert.strictEqual(r.status, 403);
+  r = await req(`/api/letters/${sUmum.id}`, json('PUT', { perihal: 'Diubah pencatat' }), 'umum');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual((await r.json()).bisa.ubah, true);
+  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, json('PUT', { status: 'diproses' }), 'staf1')).status, 200, 'status boleh');
+  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, { method: 'DELETE' }, 'umum')).status, 403);
+  const l = (await (await req(`/api/letters/${sUmum.id}`, {}, 'staf1')).json());
+  assert.deepStrictEqual([l.bisa.ubah, l.bisa.hapus], [false, false]);
+  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, {}, 'admin').then((x) => x.json())).bisa.hapus, true);
+});
+
+test('surat rahasia hanya untuk pimpinan, admin, pencatat, dan penerima disposisi', async () => {
+  sRahasia = await add('staf1', { perihal: 'Surat rahasia', sifat: 'rahasia' });
+  for (const u of ['staf1', 'kepala', 'admin']) assert.ok((await ids(u)).includes(sRahasia.id), u);
+  for (const u of ['staf2', 'umum']) {
+    assert.ok(!(await ids(u)).includes(sRahasia.id), u);
+    assert.strictEqual((await req(`/api/letters/${sRahasia.id}`, {}, u)).status, 404, u);
+  }
+  // Disposisi ke akun staf2 → staf2 bisa melihat dan menindaklanjuti.
+  const pen = await (await req('/api/penerima', {}, 'kepala')).json();
+  assert.ok(pen.users.some((u) => u.username === 'staf2') && pen.units.includes('ASP'));
+  let r = await req(`/api/letters/${sRahasia.id}/disposisi`, json('POST', { kepadaUser: 'staf2', instruksi: 'Tindak lanjuti' }), 'kepala');
+  assert.strictEqual(r.status, 201, await r.clone().text());
+  const d = (await r.json()).disposisi[0];
+  assert.strictEqual(d.kepada, 'Nama staf2');
+  assert.ok((await ids('staf2')).includes(sRahasia.id));
+  assert.deepStrictEqual(await ids('staf2', '?untukSaya=1'), [sRahasia.id]);
+  assert.strictEqual((await (await req('/api/stats', {}, 'staf2')).json()).untukSaya, 1);
+  r = await req(`/api/letters/${sRahasia.id}/disposisi/${d.id}`, json('PUT', { status: 'selesai', catatan: 'Sudah' }), 'staf2');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual((await (await req('/api/stats', {}, 'staf2')).json()).untukSaya, 0);
+});
+
+test('disposisi ke unit: Admin Prodi unit itu ikut melihat surat', async () => {
+  let r = await req(`/api/letters/${sTi.id}/disposisi`, json('POST', { kepadaUnit: 'ASP', instruksi: 'Mohon dikoordinasikan' }), 'kepala');
+  assert.strictEqual(r.status, 201, await r.clone().text());
+  assert.strictEqual((await r.json()).disposisi[0].kepada, 'Unit ASP');
+  assert.ok((await ids('asp')).includes(sTi.id));
+  assert.strictEqual((await req(`/api/letters/${sTi.id}/disposisi`, json('POST', { kepadaUser: 'tidakada', instruksi: 'x' }), 'kepala')).status, 400);
+  // Unit hanya bisa diatur pengelola pengguna.
+  r = await req('/api/users/asp', json('PUT', { unit: 'TI' }), 'admin');
+  assert.strictEqual((await r.json()).unit, 'TI');
+  await req('/api/users/asp', json('PUT', { unit: 'ASP' }), 'admin');
+});

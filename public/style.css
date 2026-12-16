@@ -302,3 +302,9 @@ td.col-no .no { display: inline-grid; place-items: center; min-width: 34px; heig
 .hero .stats { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .hero .orb.h2 { display: none; }
 @media (max-width: 800px) { .hero .stats { grid-template-columns: 1fr 1fr; } }
+
+.c-untuk .stat-ico { background: #fce7f3; }
+.user-form { grid-template-columns: 1fr 1.2fr 140px 110px auto 1fr auto; align-items: center; }
+.user-form .check { margin: 0; white-space: nowrap; }
+#users-body td.c { text-align: center; }
+@media (max-width: 1000px) { .user-form { grid-template-columns: 1fr 1fr; } }

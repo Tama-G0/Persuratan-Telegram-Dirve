@@ -11,8 +11,7 @@ const STATUS = ['baru', 'diproses', 'selesai'];
 const ROLES = ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'admin_kerjasama', 'staf', 'pimpinan', 'pegawai'];
 const RANK = { superadmin: 3, admin: 2, admin_umum: 1, admin_prodi: 1, admin_kerjasama: 1, staf: 1, pimpinan: 1, pegawai: 0 };
 const RUANG = ['umum', 'kerjasama'];
-/** Ruang surat yang boleh diakses sebuah peran: null = semua (Super Admin). */
-const ruangAkses = (role) => (role === 'superadmin' ? null : role === 'admin_kerjasama' ? 'kerjasama' : 'umum');
+const { ruangAkses } = require('./akses');
 const { installCuti, normalizeCuti, CUTI_SETTINGS } = require('./cuti');
 const MAX_ACTIVITY = 2000;
 const MAX_FILES = 10;
@@ -355,7 +354,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, profil: u.profil || null } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, profil: u.profil || null } : null;
   }
 
   checkLogin(username, password) {
@@ -414,7 +413,7 @@ class LetterStore {
     return this.activeUsers().filter((x) => x.role === 'superadmin').length;
   }
 
-  addUser({ username, nama, role, password }, actor = null) {
+  addUser({ username, nama, role, password, unit, kepegawaian }, actor = null) {
     username = str(username, 40);
     if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw httpError(400, 'Username 3–40 karakter: huruf, angka, titik, garis bawah, atau strip');
     if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
@@ -422,14 +421,14 @@ class LetterStore {
     this._assertCanManage(actor, null, role);
     return this.mutate(() => {
       if (this.getUser(username)) throw httpError(400, 'Username sudah dipakai');
-      const u = { username, nama: str(nama, 100) || username, role, ...hashPassword(password), createdAt: now(), updatedAt: now() };
+      const u = { username, nama: str(nama, 100) || username, role, unit: str(unit, 60), kepegawaian: !!kepegawaian && kepegawaian !== 'false', ...hashPassword(password), createdAt: now(), updatedAt: now() };
       this.users[username.toLowerCase()] = u;
       this._log(actor && actor.username, 'pengguna ditambah', `${username} (${role})`);
       return this.publicUser(u);
     });
   }
 
-  updateUser(username, { nama, role, password }, actor = null) {
+  updateUser(username, { nama, role, password, unit, kepegawaian }, actor = null) {
     return this.mutate(() => {
       const u = this.getUser(username);
       if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
@@ -443,6 +442,13 @@ class LetterStore {
         u.role = role;
       }
       if (nama !== undefined && (str(nama, 100) || u.username) !== u.nama) { u.nama = str(nama, 100) || u.username; changes.push('nama'); }
+      if (unit !== undefined || kepegawaian !== undefined) {
+        // Unit dan tugas kepegawaian menentukan akses, jadi hanya bisa diubah pengelola pengguna.
+        if (self) this._assertCanManage(actor, null, null);
+        if (unit !== undefined && str(unit, 60) !== (u.unit || '')) { u.unit = str(unit, 60); changes.push(`unit ${u.unit || '-'}`); }
+        const kp = !!kepegawaian && kepegawaian !== 'false';
+        if (kepegawaian !== undefined && kp !== !!u.kepegawaian) { u.kepegawaian = kp; changes.push(kp ? 'jadi petugas kepegawaian' : 'bukan petugas kepegawaian'); }
+      }
       if (password !== undefined && password !== '') {
         if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
         Object.assign(u, hashPassword(password));
@@ -613,9 +619,9 @@ class LetterStore {
     return out.sort((a, b) => a.tenggat.localeCompare(b.tenggat));
   }
 
-  stats(ruang = null) {
+  stats(ruang = null, pred = null) {
     const year = String(new Date().getFullYear());
-    const letters = ruang ? this.letters.filter((l) => l.ruang === ruang) : this.letters;
+    const letters = this.letters.filter((l) => (!ruang || l.ruang === ruang) && (!pred || pred(l)));
     const s = { total: letters.length, masuk: 0, keluar: 0, tahunIni: 0, belumSelesai: 0, tenggatDekat: 0, totalBytes: 0 };
     const limit = addDays(localDate(), 3);
     for (const l of letters) {
@@ -688,6 +694,7 @@ class LetterStore {
       agenda: '(baru)',
       ...meta,
       ruang,
+      unit: (this.getUser(user) || {}).unit || '',
       nomor: meta.nomor || '(otomatis)',
       files: [],
       createdAt: now(),
@@ -832,6 +839,14 @@ class LetterStore {
     return this.mutate(() => {
       const l = this.get(id);
       if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      if (d.kepadaUser) {
+        const t = this.getUser(d.kepadaUser);
+        if (!t || t.role === 'pegawai') throw httpError(400, 'Penerima disposisi tidak ditemukan');
+        d.kepadaUser = t.username;
+        if (!d.kepada) d.kepada = `${t.nama || t.username}${t.unit ? ` (${t.unit})` : ''}`;
+      }
+      if (!d.kepada && d.kepadaUnit) d.kepada = `Unit ${d.kepadaUnit}`;
+      if (!d.kepada) throw httpError(400, 'Tujuan disposisi wajib diisi');
       const item = { id: uid(), at: now(), by: user || null, ...d, status: 'belum', catatan: '' };
       l.disposisi.push(item);
       if (l.status === 'baru') l.status = 'diproses';
@@ -937,10 +952,12 @@ function validate(input) {
 function validateDisposisi(input) {
   const d = {
     kepada: str(input.kepada, 150),
+    kepadaUser: str(input.kepadaUser, 40),
+    kepadaUnit: str(input.kepadaUnit, 60),
     instruksi: str(input.instruksi, 1000),
     batas: str(input.batas, 10),
   };
-  if (!d.kepada) throw httpError(400, 'Tujuan disposisi wajib diisi');
+  if (!d.kepada && !d.kepadaUser && !d.kepadaUnit) throw httpError(400, 'Tujuan disposisi wajib diisi');
   if (!d.instruksi) throw httpError(400, 'Isi instruksi disposisi');
   if (d.batas && !DATE_RE.test(d.batas)) throw httpError(400, 'Format batas waktu tidak valid');
   return d;

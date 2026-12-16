@@ -5,6 +5,7 @@
  * dipakai dari semua perangkat.
  */
 const crypto = require('crypto');
+const { isPetugasCuti, canDecideCuti } = require('./akses');
 
 const JENIS_CUTI = {
   tahunan: 'Cuti Tahunan',
@@ -27,6 +28,7 @@ const CUTI_SETTINGS = {
   pejabatJabatan: 'Direktur',
   pejabatNama: '',
   pejabatNip: '',
+  pejabatUser: '', // akun pejabat berwenang yang memberi keputusan (kosong = semua Pimpinan)
   jatahCutiTahunan: 12,
 };
 
@@ -136,8 +138,18 @@ function installCuti(Store) {
     }));
   };
 
+  /** Akun atasan langsung yang dipilih pemohon (harus Pimpinan/Admin). */
+  P._atasanUser = function _atasanUser(v) {
+    const name = str(v, 40);
+    if (!name) return '';
+    const u = this.getUser(name);
+    if (!u || !['pimpinan', 'admin', 'superadmin'].includes(u.role)) throw httpError(400, 'Atasan langsung harus akun Pimpinan');
+    return u.username;
+  };
+
   P.createCuti = async function createCuti(input, files, user) {
     const data = validateCuti(input);
+    data.atasanUser = this._atasanUser(input.atasanUser);
     const uploaded = [];
     for (const f of (files || []).filter(Boolean)) {
       uploaded.push(await this._upload(null, f, user, `#CUTI #${data.jenis}\nPemohon: ${data.nama} (${data.nip})\n${JENIS_CUTI[data.jenis]}: ${data.mulai} s/d ${data.selesai}\nAlasan: ${data.alasan}`.slice(0, 1024)));
@@ -174,9 +186,10 @@ function installCuti(Store) {
       const c = this.getCuti(id);
       if (!c) throw httpError(404, 'Pengajuan cuti tidak ditemukan');
       const own = String(c.pemohon).toLowerCase() === actor.username.toLowerCase();
-      const petugas = ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'].includes(actor.role);
+      const petugas = isPetugasCuti(actor);
       if (!petugas && !(own && c.status === 'menunggu atasan')) throw httpError(403, 'Pengajuan ini tidak bisa diubah lagi');
       Object.assign(c, validateCuti({ ...c, ...input }));
+      if (input.atasanUser !== undefined && (own || petugas) && c.status === 'menunggu atasan') c.atasanUser = this._atasanUser(input.atasanUser);
       if (input.catatan !== undefined) {
         if (!petugas) throw httpError(403, 'Catatan cuti diisi oleh petugas kepegawaian');
         c.catatan = (Array.isArray(input.catatan) ? input.catatan : []).slice(0, 6).map((r) => ({
@@ -202,6 +215,9 @@ function installCuti(Store) {
       if (!c) throw httpError(404, 'Pengajuan cuti tidak ditemukan');
       if (tahap === 'pejabat' && !(c.atasan && c.atasan.keputusan)) throw httpError(400, 'Menunggu pertimbangan atasan langsung terlebih dahulu');
       const s = this.settings;
+      if (!canDecideCuti(actor, c, tahap, s)) {
+        throw httpError(403, tahap === 'atasan' ? 'Hanya atasan langsung yang dipilih pemohon yang bisa memberi pertimbangan' : 'Hanya pejabat berwenang yang bisa memberi keputusan');
+      }
       c[tahap] = {
         keputusan,
         alasan,

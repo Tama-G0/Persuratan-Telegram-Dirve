@@ -1,0 +1,68 @@
+'use strict';
+// Aturan akses surat & cuti per pengguna (bukan hanya per peran).
+//  - Ruang Kerjasama hanya untuk Admin Kerjasama dan Super Admin.
+//  - Surat Rahasia hanya untuk Super Admin, Admin, Pimpinan, Admin Kerjasama (di ruangnya),
+//    pencatatnya, dan penerima disposisinya.
+//  - Admin Prodi hanya melihat surat unitnya, surat yang ia catat, dan surat yang didisposisikan
+//    kepadanya atau ke unitnya.
+//  - Surat hanya bisa diubah pencatatnya (atau Admin/Super Admin); menghapus hanya Admin/Super Admin.
+/** Ruang surat yang boleh diakses sebuah peran: null = semua (Super Admin). */
+const ruangAkses = (role) => (role === 'superadmin' ? null : role === 'admin_kerjasama' ? 'kerjasama' : 'umum');
+
+const lc = (s) => String(s || '').trim().toLowerCase();
+const PENGELOLA = ['superadmin', 'admin'];
+
+function isPencatat(u, l) { return !!u && lc(l.createdBy) === lc(u.username); }
+
+/** Disposisi surat ini yang ditujukan ke pengguna atau unitnya. */
+function disposisiUntuk(u, l) {
+  if (!u) return [];
+  const me = lc(u.username);
+  const unit = lc(u.unit);
+  return (l.disposisi || []).filter((d) => (d.kepadaUser && lc(d.kepadaUser) === me) || (unit && d.kepadaUnit && lc(d.kepadaUnit) === unit));
+}
+
+function canSeeLetter(u, l) {
+  if (!u) return false;
+  const r = ruangAkses(u.role);
+  if (r && l.ruang !== r) return false;
+  if (u.role === 'superadmin') return true;
+  const terkait = isPencatat(u, l) || disposisiUntuk(u, l).length > 0;
+  if (l.sifat === 'rahasia' && !['admin', 'pimpinan', 'admin_kerjasama'].includes(u.role) && !terkait) return false;
+  if (u.role === 'admin_prodi' && !terkait && !(u.unit && lc(l.unit) === lc(u.unit))) return false;
+  return true;
+}
+
+/** Ubah data surat & lampiran. */
+function canEditLetter(u, l) {
+  if (!u) return false;
+  if (PENGELOLA.includes(u.role)) return true;
+  if (u.role === 'admin_kerjasama' && l.ruang === 'kerjasama') return true;
+  return ['admin_umum', 'admin_prodi', 'staf'].includes(u.role) && isPencatat(u, l);
+}
+
+function canDeleteLetter(u, l) {
+  if (!u) return false;
+  return PENGELOLA.includes(u.role) || (u.role === 'admin_kerjasama' && l.ruang === 'kerjasama');
+}
+
+/** Petugas kepegawaian: melihat semua cuti dan mengisi catatan cuti. */
+function isPetugasCuti(u) {
+  return !!u && (PENGELOLA.includes(u.role) || !!u.kepegawaian);
+}
+
+/** Boleh memberi pertimbangan atasan / keputusan pejabat untuk cuti ini? */
+function canDecideCuti(u, c, tahap, settings = {}) {
+  if (!u) return false;
+  if (PENGELOLA.includes(u.role)) return true;
+  if (tahap === 'atasan') return c.atasanUser ? lc(c.atasanUser) === lc(u.username) : u.role === 'pimpinan';
+  if (tahap === 'pejabat') return settings.pejabatUser ? lc(settings.pejabatUser) === lc(u.username) : u.role === 'pimpinan';
+  return false;
+}
+
+function canSeeCuti(u, c, settings) {
+  if (!u) return false;
+  return lc(c.pemohon) === lc(u.username) || isPetugasCuti(u) || canDecideCuti(u, c, 'atasan', settings) || canDecideCuti(u, c, 'pejabat', settings);
+}
+
+module.exports = { ruangAkses, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };

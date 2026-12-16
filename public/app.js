@@ -15,7 +15,7 @@
   const CAN = {
     tulis: ['superadmin', 'admin', ...UNIT, 'staf'], disposisi: ['superadmin', 'admin', ...UNIT, 'staf', 'pimpinan'],
     kelola: ['superadmin', 'admin'], awasi: ['superadmin'], lihat: ['superadmin', 'admin', ...UNIT, 'staf', 'pimpinan'],
-    cutiPetugas: ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'staf'], cutiPutus: ['superadmin', 'admin', 'pimpinan'],
+    cutiPutus: ['superadmin', 'admin', 'pimpinan'],
   };
 
   const state = { me: null, jenis: '', ruang: '', items: [], current: null, currentFile: null, editing: null, version: null, statsTimer: null, settings: {} };
@@ -68,6 +68,7 @@
   }
   async function showApp(user) {
     state.me = user;
+    try { state.petugasCuti = !!(await api('/me')).petugasCuti; } catch { state.petugasCuti = false; }
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');
     $('#user-name').textContent = user.nama || user.username;
@@ -136,7 +137,9 @@
   side.addEventListener('click', (e) => { if (e.target.closest('.side-item')) closeMenu(); });
   function markMenu() {
     $$('.side-item').forEach((b) => b.classList.remove('active'));
+    const untuk = $('#filter-form').untukSaya.value === '1';
     if (state.view === 'cuti') $('#nav-cuti').classList.add('active');
+    else if (untuk) $('#nav-untuk').classList.add('active');
     else {
       const j = $(`.side-item[data-menu-jenis="${state.jenis}"]`); if (j) j.classList.add('active');
       if (isSuper()) { const r = $(`.side-item[data-menu-ruang="${state.ruang}"]`); if (r) r.classList.add('active'); }
@@ -147,8 +150,12 @@
       : `${state.me && state.me.role === 'admin_kerjasama' ? 'Kerjasama · ' : ''}${jenisLabel}${ruangLabel ? ` · ${ruangLabel}` : ''}`;
   }
   $$('[data-menu-jenis]').forEach((b) => b.addEventListener('click', () => {
+    $('#filter-form').untukSaya.value = '';
     setTab(b.dataset.menuJenis); showView('surat'); reload();
   }));
+  $('#nav-untuk').addEventListener('click', () => {
+    const f = $('#filter-form'); f.reset(); f.untukSaya.value = '1'; setTab(''); showView('surat');
+  });
   $$('[data-menu-ruang]').forEach((b) => b.addEventListener('click', () => {
     state.ruang = b.dataset.menuRuang; showView('surat'); reload(); loadStats().catch(() => {});
   }));
@@ -179,6 +186,7 @@
     $('#st-keluar').textContent = s.keluar;
     $('#st-belum').textContent = s.belumSelesai;
     $('#st-tenggat').textContent = s.tenggatDekat;
+    $('#st-untuk').textContent = s.untukSaya || 0;
     const el = $('#sync-status');
     if (s.lastSync && s.lastSync.ok === false) {
       el.textContent = '⚠ Sinkron Telegram tertunda'; el.title = s.lastSync.error || ''; el.className = 'sync warn';
@@ -289,6 +297,7 @@
     setTab(q === 'masuk' || q === 'keluar' ? q : '');
     if (q === 'belum') f.status.value = 'belum';
     f.tenggat.value = q === 'tenggat' ? '1' : '';
+    f.untukSaya.value = q === 'untuk' ? '1' : '';
     $$('.stat').forEach((x) => x.classList.toggle('active', x === b && q !== ''));
     reload();
   }));
@@ -296,7 +305,7 @@
   let searchTimer;
   $('#filter-form').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(reload, 250); });
   $('#filter-form').addEventListener('submit', (e) => e.preventDefault());
-  $('#filter-form').addEventListener('reset', () => { $$('.stat').forEach((x) => x.classList.remove('active')); setTimeout(reload, 0); });
+  $('#filter-form').addEventListener('reset', (e) => { e.target.tenggat.value = ''; e.target.untukSaya.value = ''; $$('.stat').forEach((x) => x.classList.remove('active')); setTimeout(reload, 0); });
   $('#export-btn').addEventListener('click', () => { window.location.href = `/api/letters/export.csv?${filterParams()}`; });
 
   // ---------- form surat ----------
@@ -412,7 +421,7 @@
       <li data-fid="${esc(f.id)}" class="${f.id === state.currentFile ? 'active' : ''}">
         <span class="fname" title="${esc(f.name)}">📄 ${esc(f.name)}</span><span class="muted">${esc(fmtSize(f.size))}</span>
         <a class="btn ghost small" href="${fileUrl(l, f)}" data-stop title="Unduh">⬇</a>
-        ${can('tulis') && l.files.length > 1 ? `<button class="x" data-del="${esc(f.id)}" title="Hapus lampiran">✕</button>` : ''}
+        ${l.bisa && l.bisa.ubah && l.files.length > 1 ? `<button class="x" data-del="${esc(f.id)}" title="Hapus lampiran">✕</button>` : ''}
       </li>`).join('');
     showPreview(l);
 
@@ -420,7 +429,7 @@
     const canDispo = can('disposisi');
     $('#dispo-list').innerHTML = l.disposisi.length ? l.disposisi.map((d) => `
       <div class="dispo" data-did="${esc(d.id)}">
-        <div class="head"><b>➡ ${esc(d.kepada)}</b><span class="badge st-${d.status === 'proses' ? 'diproses' : d.status === 'belum' ? 'baru' : 'selesai'}">${esc(d.status)}</span></div>
+        <div class="head"><b>➡ ${esc(d.kepada)}</b>${l.bisa && (l.bisa.untukSaya || []).includes(d.id) ? '<span class="badge ks">untuk Anda</span>' : ''}<span class="badge st-${d.status === 'proses' ? 'diproses' : d.status === 'belum' ? 'baru' : 'selesai'}">${esc(d.status)}</span></div>
         <div>${esc(d.instruksi)}</div>
         <div class="meta">oleh ${esc(d.by || '-')} · ${esc(fmtTime(d.at))}${d.batas ? ` · batas ${esc(fmtDate(d.batas))}` : ''}</div>
         ${d.catatan ? `<div class="meta">Catatan: ${esc(d.catatan)}</div>` : ''}
@@ -435,6 +444,11 @@
 
     $('#detail-download').href = fileUrl(l, l.files.find((f) => f.id === state.currentFile));
     $('#detail-print').classList.toggle('hidden', l.jenis !== 'masuk' && !l.disposisi.length);
+    const bisa = l.bisa || {};
+    $('#detail-edit').classList.toggle('hidden', !bisa.ubah);
+    $('#detail-delete').classList.toggle('hidden', !bisa.hapus);
+    $('#detail-dialog .row-actions').classList.toggle('hidden', !bisa.ubah);
+    loadPenerima(l).catch(() => {});
   }
 
   const fileUrl = (l, f) => (f ? `/api/letters/${encodeURIComponent(l.id)}/files/${encodeURIComponent(f.id)}` : '#');
@@ -489,11 +503,33 @@
     } catch (err) { toast(err.message, true); return null; }
   }
 
+  // Pilihan penerima disposisi: akun, unit, atau tulis sendiri.
+  let penerimaKey = null;
+  async function loadPenerima(l) {
+    const key = l.ruang || 'umum';
+    if (penerimaKey === key) return;
+    const { users, units } = await api(`/penerima?ruang=${encodeURIComponent(key)}`);
+    penerimaKey = key;
+    $('#dispo-tujuan').innerHTML = '<option value="">— Diteruskan kepada —</option>'
+      + (units.length ? `<optgroup label="Unit">${units.map((u) => `<option value="unit:${esc(u)}">Unit ${esc(u)}</option>`).join('')}</optgroup>` : '')
+      + `<optgroup label="Akun">${users.filter((u) => u.username !== state.me.username).map((u) => `<option value="user:${esc(u.username)}">${esc(u.nama)}${u.unit ? ` (${esc(u.unit)})` : ''} · ${esc(ROLE_LABEL[u.role] || u.role)}</option>`).join('')}</optgroup>`
+      + '<option value="lain">Lainnya (tulis sendiri)…</option>';
+  }
+  $('#dispo-tujuan').addEventListener('change', () => {
+    const lain = $('#dispo-tujuan').value === 'lain';
+    $('#dispo-kepada').classList.toggle('hidden', !lain);
+    $('#dispo-kepada').required = lain;
+    if (lain) $('#dispo-kepada').focus();
+  });
   $('#dispo-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
+    const t = body.tujuan || '';
+    delete body.tujuan;
+    if (t.startsWith('user:')) { body.kepadaUser = t.slice(5); body.kepada = ''; }
+    else if (t.startsWith('unit:')) { body.kepadaUnit = t.slice(5); body.kepada = ''; }
     const l = await act(() => api(`/letters/${encodeURIComponent(state.current.id)}/disposisi`, json('POST', body)), 'Disposisi ditambahkan');
-    if (l) e.target.reset();
+    if (l) { e.target.reset(); $('#dispo-kepada').classList.add('hidden'); $('#dispo-kepada').required = false; }
   });
   $('#dispo-list').addEventListener('change', (e) => {
     const box = e.target.closest('[data-did]');
@@ -533,11 +569,14 @@
         <td><b>${esc(u.username)}</b></td>
         <td><input data-f="nama" value="${esc(u.nama)}"></td>
         <td><select data-f="role" ${locked(u) ? 'disabled' : ''}>${roleOptions(u.role)}</select></td>
+        <td><input data-f="unit" value="${esc(u.unit || '')}" placeholder="-" list="unit-list" maxlength="60" ${locked(u) ? 'disabled' : ''}></td>
+        <td class="c"><input type="checkbox" data-f="kepegawaian" ${u.kepegawaian ? 'checked' : ''} ${locked(u) ? 'disabled' : ''} title="Petugas kepegawaian"></td>
         <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'kosongkan bila tetap'}" autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
         <td class="right">${locked(u) ? '<span class="muted">🔒 hanya Super Admin</span>' : `<button class="btn ghost small" data-save>Simpan</button>
           ${isMe(u) ? '' : '<button class="btn danger small" data-remove>Hapus</button>'}`}</td>
       </tr>`).join('');
     $('#user-form select[name=role]').innerHTML = roleOptions('staf');
+    $('#unit-list').innerHTML = [...new Set(items.map((u) => u.unit).filter(Boolean))].map((u) => `<option value="${esc(u)}">`).join('');
   }
   $('#users-btn').addEventListener('click', async () => {
     $('#users-error').textContent = '';
@@ -551,7 +590,7 @@
     try {
       if (e.target.matches('[data-save]')) {
         const body = {};
-        $$('[data-f]', tr).forEach((el) => { if (!el.disabled) body[el.dataset.f] = el.value; });
+        $$('[data-f]', tr).forEach((el) => { if (!el.disabled) body[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value; });
         await api(`/users/${encodeURIComponent(name)}`, json('PUT', body));
         toast(`Pengguna ${name} disimpan`);
         await loadUsers();
@@ -598,7 +637,7 @@
 
   // ---------- pengaturan ----------
   const sdlg = $('#settings-dialog');
-  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'disposisiJabatan', 'disposisiKota', 'disposisiNama', 'disposisiNip', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'jatahCutiTahunan'];
+  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'disposisiJabatan', 'disposisiKota', 'disposisiNama', 'disposisiNip', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'pejabatUser', 'jatahCutiTahunan'];
   const sform = $('#settings-form');
   function formatPreview() {
     const d = today().split('-');
@@ -610,7 +649,7 @@
   }
   sform.addEventListener('input', formatPreview);
   $('#settings-btn').addEventListener('click', async () => {
-    await loadSettings().catch(() => {});
+    await Promise.all([loadSettings().catch(() => {}), loadPimpinan()]);
     const s = state.settings;
     for (const k of SETTING_FIELDS) sform[k].value = s[k] ?? '';
     sform.pengingatAktif.checked = !!s.pengingatAktif;
@@ -751,7 +790,7 @@
   const JENIS_CUTI = { tahunan: 'Cuti Tahunan', besar: 'Cuti Besar', sakit: 'Cuti Sakit', melahirkan: 'Cuti Melahirkan', penting: 'Cuti Karena Alasan Penting', luar: 'Cuti di Luar Tanggungan Negara' };
   const KEPUTUSAN = ['disetujui', 'perubahan', 'ditangguhkan', 'tidak disetujui'];
   const cutiState = { scope: 'semua', items: [], current: null, editing: null };
-  const seeAllCuti = () => state.me && (CAN.cutiPetugas.includes(state.me.role) || CAN.cutiPutus.includes(state.me.role));
+  const seeAllCuti = () => state.me && (state.petugasCuti || CAN.cutiPutus.includes(state.me.role));
   const statusClass = (s) => (s === 'disetujui' ? 'st-selesai' : s.startsWith('menunggu') ? 'st-baru' : s === 'tidak disetujui' ? 'st-tolak' : 'st-diproses');
 
   function showView(name) {
@@ -818,9 +857,18 @@
   cform.mulai.addEventListener('change', () => { if (!cform.selesai.value || cform.selesai.value < cform.mulai.value) cform.selesai.value = cform.mulai.value; hitungLama(); });
   cform.selesai.addEventListener('change', hitungLama);
 
-  function openCutiForm(c = null) {
+  let pimpinanList = [];
+  async function loadPimpinan() {
+    try { pimpinanList = (await api('/cuti/atasan')).items; } catch { pimpinanList = []; }
+    const opts = '<option value="">— Semua Pimpinan —</option>' + pimpinanList.map((p) => `<option value="${esc(p.username)}">${esc(p.nama)}${p.unit ? ` (${esc(p.unit)})` : ''}</option>`).join('');
+    $('#cuti-atasan').innerHTML = opts;
+    $('#pejabat-user').innerHTML = opts;
+  }
+  async function openCutiForm(c = null) {
     cutiState.editing = c;
     cform.reset();
+    await loadPimpinan();
+    cform.atasanUser.value = c ? c.atasanUser || '' : (state.me.profil && state.me.profil.atasanUser) || '';
     $('#cuti-error').textContent = '';
     $('#lama-hint').textContent = '';
     $('#cuti-dialog-title').textContent = c ? `Ubah Pengajuan ${c.nomor}` : 'Ajukan Cuti';
@@ -847,7 +895,7 @@
         if ($('#cuti-detail').open) renderCutiDetail(c);
       } else {
         const c = await api('/cuti', { method: 'POST', body: new FormData(cform) });
-        state.me.profil = { nama: c.nama, nip: c.nip, jabatan: c.jabatan, masaKerja: c.masaKerja, unitKerja: c.unitKerja, alamat: c.alamat, telepon: c.telepon };
+        state.me.profil = { nama: c.nama, nip: c.nip, jabatan: c.jabatan, masaKerja: c.masaKerja, unitKerja: c.unitKerja, alamat: c.alamat, telepon: c.telepon, atasanUser: c.atasanUser };
         toast(`Cuti diajukan dengan nomor ${c.nomor}`);
       }
       $('#cuti-dialog').close();
@@ -864,7 +912,7 @@
     const d = c[tahap];
     const title = tahap === 'atasan' ? 'VII. Pertimbangan atasan langsung' : 'VIII. Keputusan pejabat yang berwenang';
     const s = state.settings;
-    const canDecide = CAN.cutiPutus.includes(state.me.role) && (tahap === 'atasan' || (c.atasan && c.atasan.keputusan));
+    const canDecide = !!(c.bisa && c.bisa[tahap]) && (tahap === 'atasan' || (c.atasan && c.atasan.keputusan));
     const done = d && d.keputusan
       ? `<p><span class="badge ${statusClass(d.keputusan)}">${esc(d.keputusan)}</span>${d.alasan ? ` — ${esc(d.alasan)}` : ''}</p>
          <p class="muted small-note">${esc(d.nama || '-')}${d.nip ? ` · NIP ${esc(d.nip)}` : ''} · dicatat ${esc(d.by)} ${esc(fmtTime(d.at))}</p>`
@@ -887,13 +935,14 @@
       ['Pegawai', `${esc(c.nama)}<br><span class="muted">${esc(c.nip)}</span>`],
       ['Jabatan / unit', `${esc(c.jabatan || '-')}<br><span class="muted">${esc(c.unitKerja || '-')} · masa kerja ${esc(c.masaKerja || '-')}</span>`],
       ['Jenis cuti', esc(JENIS_CUTI[c.jenis])],
+      ['Atasan langsung', esc(c.atasanUser ? (pimpinanList.find((p) => p.username === c.atasanUser) || {}).nama || c.atasanUser : 'Semua Pimpinan')],
       ['Alasan', esc(c.alasan)],
       ['Lama', `${esc(c.lama)} ${esc(c.satuan)} · ${esc(fmtDate(c.mulai))} s/d ${esc(fmtDate(c.selesai))}`],
       ['Alamat selama cuti', `${esc(c.alamat || '-')}${c.telepon ? ` · ${esc(c.telepon)}` : ''}`],
       ['Lampiran', c.files.length ? c.files.map((f) => `<a href="/api/cuti/${encodeURIComponent(c.id)}/files/${encodeURIComponent(f.id)}">📄 ${esc(f.name)}</a>`).join('<br>') : '-'],
     ];
     $('#cd-meta').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('');
-    const petugas = CAN.cutiPetugas.includes(state.me.role);
+    const petugas = !!state.petugasCuti;
     const cat = [...c.catatan];
     while (cat.length < 3) cat.push({ tahun: '', sisa: '', keterangan: '' });
     $('#cd-catatan').innerHTML = cat.slice(0, 3).map((r) => `<tr>${['tahun', 'sisa', 'keterangan'].map((k) =>
