@@ -304,6 +304,22 @@ td.col-no .no { display: inline-grid; place-items: center; min-width: 34px; heig
 @media (max-width: 800px) { .hero .stats { grid-template-columns: 1fr 1fr; } }
 
 .c-untuk .stat-ico { background: #fce7f3; }
+.c-setuju .stat-ico { background: #dcfce7; }
+.side-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 99px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+.badge.batal { background: #f3f4f6; color: #6b7280; text-decoration: line-through; }
+.badge.konsep { background: #fef3c7; color: #92400e; }
+tr.is-batal td { color: #9ca3af; }
+tr.is-batal td .no { text-decoration: line-through; }
+.alur-box { border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
+.alur-box.batal { background: #f3f4f6; border: 1px solid #d1d5db; }
+.alur-box.konsep { background: #fffbeb; border: 1px solid #fcd34d; }
+.alur-box.ditolak { background: #fef2f2; border: 1px solid #fca5a5; }
+.alur-box textarea, .alur-box input { width: 100%; margin-top: 6px; }
+.alur-box .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.tg-kode { background: #f0f7ff; border: 1px dashed #93c5fd; border-radius: 12px; padding: 12px; margin: 10px 0; }
+.tg-kode code { font-size: 18px; font-weight: 700; letter-spacing: 1px; }
+.eksp .terima { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.eksp .terima input { flex: 1; min-width: 120px; }
 .user-form { grid-template-columns: 1fr 1.2fr 140px 110px auto 1fr auto; align-items: center; }
 .user-form .check { margin: 0; white-space: nowrap; }
 #users-body td.c { text-align: center; }

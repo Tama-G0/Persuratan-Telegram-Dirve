@@ -28,6 +28,7 @@ const CUTI_SETTINGS = {
   pejabatJabatan: 'Direktur',
   pejabatNama: '',
   pejabatNip: '',
+  hariLibur: '', // libur nasional & cuti bersama, satu per baris
   pejabatUser: '', // akun pejabat berwenang yang memberi keputusan (kosong = semua Pimpinan)
   jatahCutiTahunan: 12,
 };
@@ -41,15 +42,42 @@ function httpError(status, message) {
   return e;
 }
 
-/** Jumlah hari kerja (Senin–Jumat) antara dua tanggal, inklusif. */
-function hariKerja(mulai, selesai) {
+/**
+ * Daftar hari libur dari Pengaturan: satu per baris, format "YYYY-MM-DD keterangan"
+ * atau rentang "YYYY-MM-DD s/d YYYY-MM-DD keterangan".
+ */
+function parseLibur(text) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = /^\s*(\d{4}-\d{2}-\d{2})(?:\s*(?:s\/d|sd|-|–|sampai)\s*(\d{4}-\d{2}-\d{2}))?\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const d = new Date(`${m[1]}T00:00:00Z`);
+    const end = new Date(`${m[2] || m[1]}T00:00:00Z`);
+    for (let i = 0; d <= end && i < 60; i++) {
+      out.push({ tanggal: d.toISOString().slice(0, 10), keterangan: m[3].trim() });
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+  }
+  return out;
+}
+
+/** Hari libur (dari Pengaturan) yang jatuh pada hari kerja di rentang cuti. */
+function liburDalam(text, mulai, selesai) {
+  if (!DATE_RE.test(mulai || '') || !DATE_RE.test(selesai || '')) return [];
+  return parseLibur(text).filter((x) => x.tanggal >= mulai && x.tanggal <= selesai
+    && ![0, 6].includes(new Date(`${x.tanggal}T00:00:00Z`).getUTCDay()));
+}
+
+/** Jumlah hari kerja (Senin–Jumat, di luar hari libur) antara dua tanggal, inklusif. */
+function hariKerja(mulai, selesai, libur = []) {
+  const skip = new Set(libur);
   if (!DATE_RE.test(mulai || '') || !DATE_RE.test(selesai || '') || selesai < mulai) return 0;
   let n = 0;
   const d = new Date(`${mulai}T00:00:00Z`);
   const end = new Date(`${selesai}T00:00:00Z`);
   while (d <= end) {
     const day = d.getUTCDay();
-    if (day !== 0 && day !== 6) n++;
+    if (day !== 0 && day !== 6 && !skip.has(d.toISOString().slice(0, 10))) n++;
     d.setUTCDate(d.getUTCDate() + 1);
   }
   return n;
@@ -253,4 +281,4 @@ function installCuti(Store) {
   };
 }
 
-module.exports = { installCuti, normalizeCuti, statusOf, hariKerja, validateCuti, JENIS_CUTI, KEPUTUSAN, CUTI_SETTINGS };
+module.exports = { installCuti, normalizeCuti, statusOf, hariKerja, parseLibur, liburDalam, validateCuti, JENIS_CUTI, KEPUTUSAN, CUTI_SETTINGS };

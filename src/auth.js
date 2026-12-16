@@ -10,11 +10,12 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function createAuth({ verify: checkLogin, lookup = (u) => u, describe = (u) => u, secret }) {
+function createAuth({ verify: checkLogin, lookup = (u) => u, describe = (u) => u, version = () => 0, secret }) {
   const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
 
   function issue(user) {
-    const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + MAX_AGE_MS })).toString('base64url');
+    // v = versi sesi akun; berubah saat password/peran diganti sehingga sesi lama tidak berlaku.
+    const payload = Buffer.from(JSON.stringify({ u: user, v: version(user), exp: Date.now() + MAX_AGE_MS })).toString('base64url');
     return `${payload}.${sign(payload)}`;
   }
 
@@ -25,6 +26,7 @@ function createAuth({ verify: checkLogin, lookup = (u) => u, describe = (u) => u
     try {
       const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
       if (!data.exp || data.exp < Date.now()) return null;
+      if ((data.v || 0) !== (version(data.u) || 0)) return null;
       return data.u;
     } catch {
       return null;
@@ -73,6 +75,10 @@ function createAuth({ verify: checkLogin, lookup = (u) => u, describe = (u) => u
       attempts.delete(ip);
       res.setHeader('Set-Cookie', `${COOKIE}=${issue(user)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
       res.json({ user: describe(lookup(user)) });
+    },
+    /** Terbitkan ulang cookie (mis. setelah pengguna mengganti password sendiri). */
+    renew(req, res, user) {
+      res.setHeader('Set-Cookie', `${COOKIE}=${issue(user)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
     },
     logout(req, res) {
       res.setHeader('Set-Cookie', `${COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);

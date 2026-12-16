@@ -63,6 +63,7 @@
           <button class="side-item" data-menu-jenis="masuk">📥 Surat Masuk</button>
           <button class="side-item" data-menu-jenis="keluar">📤 Surat Keluar</button>
           <button class="side-item" id="nav-untuk" data-menu-untuk="1">📌 Disposisi untuk Saya</button>
+          <button class="side-item hidden" id="nav-setuju">✅ Persetujuan Konsep <span id="nav-setuju-n" class="side-count hidden"></span></button>
           <div id="side-ruang" class="side-ruang hidden">
             <div class="side-label">Ruang surat</div>
             <button class="side-item" data-menu-ruang="">🗂 Semua ruang</button>
@@ -84,6 +85,7 @@
         </div>
         <div class="side-group">
           <div class="side-label">Akun</div>
+          <button id="tg-btn" class="side-item">🔔 Notifikasi Telegram</button>
           <button id="me-btn" class="side-item">🔑 Ganti Password</button>
           <button id="logout-btn" class="side-item danger">🚪 Keluar</button>
         </div>
@@ -107,6 +109,7 @@
           <button class="stat c-keluar" data-quick="keluar"><span class="stat-ico">📤</span><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></button>
           <button class="stat c-belum" data-quick="belum"><span class="stat-ico">⏳</span><span class="stat-label">Belum selesai</span><span id="st-belum" class="stat-value">0</span></button>
           <button class="stat c-untuk" data-quick="untuk"><span class="stat-ico">📌</span><span class="stat-label">Disposisi untuk saya</span><span id="st-untuk" class="stat-value">0</span></button>
+          <button class="stat c-setuju hidden" id="st-setuju-card" data-quick="setuju"><span class="stat-ico">✅</span><span class="stat-label">Konsep menunggu persetujuan</span><span id="st-setuju" class="stat-value">0</span></button>
           <button class="stat warn c-tenggat" data-quick="tenggat"><span class="stat-ico">⏰</span><span class="stat-label">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
         </div>
       </section>
@@ -142,7 +145,7 @@
           <label class="inline">Dari <input name="dari" type="date"></label>
           <label class="inline">Sampai <input name="sampai" type="date"></label>
           <input type="hidden" name="tenggat">
-          <input type="hidden" name="untukSaya">
+          <input type="hidden" name="untukSaya"><input type="hidden" name="konsep">
           <button type="reset" class="btn ghost">Reset</button>
         </form>
 
@@ -213,6 +216,7 @@
             <option value="keluar">Surat Keluar</option>
           </select>
         </label>
+        <label id="unit-wrap" class="hidden">Unit surat<input name="unit" maxlength="60" list="unit-list" placeholder="mis. ASP"></label>
         <label id="ruang-wrap" class="hidden">Ruang surat
           <select name="ruang">
             <option value="umum">Ruang Umum</option>
@@ -232,6 +236,7 @@
         <label class="full">Nomor surat
           <input name="nomor" maxlength="120" placeholder="mis. 005/UND/XII/2026">
           <span id="auto-wrap" class="check hidden"><input type="checkbox" name="nomorOtomatis" value="1"> Buat nomor otomatis <span id="auto-preview" class="muted"></span></span>
+          <span id="konsep-wrap" class="check hidden"><input type="checkbox" name="konsep" value="1"> Ajukan sebagai <b>konsep</b> ke Pimpinan dulu (No. urut &amp; nomor surat terbit setelah disetujui)</span>
         </label>
         <label><span id="pihak-label">Pengirim</span><input name="pihak" required maxlength="200"></label>
         <label id="diterima-wrap">Tanggal diterima<input name="tanggalDiterima" type="date"></label>
@@ -266,6 +271,7 @@
       </div>
       <div class="detail">
         <div class="detail-side">
+          <div id="detail-alur"></div>
           <dl id="detail-meta"></dl>
 
           <h3>Lampiran</h3>
@@ -287,6 +293,23 @@
             </div>
           </form>
 
+          <div id="eksp-wrap" class="hidden">
+            <h3>Pengiriman (buku ekspedisi)</h3>
+            <div id="eksp-list" class="dispo-list"></div>
+            <form id="eksp-form" class="dispo-form hidden">
+              <div class="row">
+                <label class="inline">Tgl kirim <input name="tanggal" type="date" required></label>
+                <select name="cara"><option value="langsung">Diantar langsung</option><option value="kurir">Kurir</option><option value="pos">Pos</option><option value="ekspedisi">Jasa ekspedisi</option><option value="email">Email</option><option value="lainnya">Lainnya</option></select>
+              </div>
+              <input name="penerima" placeholder="Dikirim kepada (kosong = tujuan surat)" maxlength="200">
+              <input name="resi" placeholder="No. resi / keterangan (opsional)" maxlength="100">
+              <div class="row">
+                <input name="diterimaOleh" placeholder="Diterima oleh (opsional)" maxlength="150">
+                <button class="btn primary small" type="submit">Catat pengiriman</button>
+              </div>
+            </form>
+          </div>
+
           <h3>Riwayat</h3>
           <ul id="history-list" class="history"></ul>
         </div>
@@ -294,6 +317,8 @@
       </div>
       <div class="dialog-actions">
         <button type="button" id="detail-delete" class="btn danger" data-perm="tulis">Hapus</button>
+        <button type="button" id="detail-batal" class="btn ghost hidden">⛔ Batalkan surat</button>
+        <button type="button" id="detail-pulihkan" class="btn ghost hidden">↩ Cabut pembatalan</button>
         <button type="button" id="detail-print" class="btn ghost">🖨 Cetak disposisi</button>
         <button type="button" id="detail-edit" class="btn ghost" data-perm="tulis">Ubah</button>
         <a id="detail-download" class="btn primary" href="#">Unduh berkas</a>
@@ -321,6 +346,7 @@
         <button class="btn primary" type="submit">Tambah</button>
       </form>
       <datalist id="unit-list"></datalist>
+      <p class="muted small-note">Surat yang dicatat sebelum kolom Unit diisi belum punya unit. <button type="button" id="fill-units" class="btn ghost small">Isi unit surat lama dari unit pencatatnya</button></p>
       <p id="users-error" class="error"></p>
     </div>
   </dialog>
@@ -418,6 +444,9 @@
         <label>Nama pejabat berwenang<input name="pejabatNama" maxlength="150"></label>
         <label>NIP pejabat berwenang<input name="pejabatNip" maxlength="40"></label>
         <label>Akun pejabat yang memutuskan cuti<select name="pejabatUser" id="pejabat-user"><option value="">— Semua Pimpinan —</option></select></label>
+        <label class="full">Hari libur nasional &amp; cuti bersama (tidak dihitung sebagai hari cuti; satu per baris)
+          <textarea name="hariLibur" rows="5" maxlength="6000" placeholder="2026-12-25 Hari Raya Natal&#10;2026-12-24 Cuti bersama Natal&#10;2027-03-19 s/d 2027-03-24 Idul Fitri &amp; cuti bersama"></textarea></label>
+        <p class="full muted small-note">Format: <code>TTTT-BB-HH keterangan</code>, atau rentang <code>TTTT-BB-HH s/d TTTT-BB-HH keterangan</code>. Isi sesuai SKB libur nasional tiap tahun.</p>
       </div>
       <p class="muted small-note">📱 Bot pencarian: buka bot Anda di Telegram lalu kirim <code>/cari kata</code>, <code>/terbaru</code>, <code>/surat SM/0001/2026</code>, atau <code>/tenggat</code>. Hanya anggota channel penyimpanan yang bisa memakai bot.</p>
       <p id="settings-error" class="error"></p>
@@ -444,13 +473,45 @@
     </form>
   </dialog>
 
+  <!-- Pembatalan surat -->
+  <dialog id="batal-dialog">
+    <form id="batal-form" class="dialog-body">
+      <h2>⛔ Batalkan surat</h2>
+      <p id="batal-info"></p>
+      <p class="muted small-note">Surat tidak dihapus: nomor dan datanya tetap tercatat di buku agenda dengan tanda <b>BATAL</b>, dan nomornya tidak dipakai ulang.</p>
+      <div class="grid"><label class="full">Alasan pembatalan<textarea name="alasan" rows="3" maxlength="300" required placeholder="mis. Salah tujuan, surat diganti nomor 12"></textarea></label></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="submit" class="btn danger">Batalkan surat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Notifikasi Telegram pribadi -->
+  <dialog id="tg-dialog">
+    <div class="dialog-body">
+      <h2>🔔 Notifikasi Telegram</h2>
+      <p class="muted small-note">Terima pesan pribadi dari bot saat ada disposisi untuk Anda, konsep surat yang perlu disetujui, atau keputusan atas konsep Anda.</p>
+      <div id="tg-status"></div>
+      <div id="tg-kode" class="hidden tg-kode"></div>
+      <p id="tg-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="button" id="tg-unlink" class="btn danger hidden">Putuskan</button>
+        <button type="button" id="tg-test" class="btn ghost hidden">Kirim tes</button>
+        <button type="button" id="tg-link" class="btn primary">Hubungkan</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Laporan -->
   <dialog id="report-dialog">
     <form id="report-form" class="dialog-body">
-      <h2>Cetak buku agenda</h2>
+      <h2>Cetak laporan</h2>
       <div class="grid">
-        <label>Jenis<select name="jenis"><option value="">Masuk &amp; keluar</option><option value="masuk">Surat masuk</option><option value="keluar">Surat keluar</option></select></label>
-        <label>Status<select name="status"><option value="">Semua</option><option value="belum">Belum selesai</option><option value="baru">Baru</option><option value="diproses">Diproses</option><option value="selesai">Selesai</option></select></label>
+        <label class="full">Laporan<select name="laporan" id="report-type"><option value="agenda">Buku agenda surat</option><option value="ekspedisi">Buku ekspedisi (pengiriman surat keluar)</option></select></label>
+        <label id="report-jenis-wrap">Jenis<select name="jenis"><option value="">Masuk &amp; keluar</option><option value="masuk">Surat masuk</option><option value="keluar">Surat keluar</option></select></label>
+        <label id="report-status-wrap">Status<select name="status"><option value="">Semua</option><option value="belum">Belum selesai</option><option value="baru">Baru</option><option value="diproses">Diproses</option><option value="selesai">Selesai</option></select></label>
         <label>Dari tanggal<input name="dari" type="date"></label>
         <label>Sampai tanggal<input name="sampai" type="date"></label>
         <label id="report-ruang-wrap" class="hidden">Ruang<select name="ruang"><option value="">Semua ruang</option><option value="umum">Ruang Umum</option><option value="kerjasama">Ruang Kerjasama</option></select></label>

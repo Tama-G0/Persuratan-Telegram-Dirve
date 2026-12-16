@@ -10,7 +10,9 @@ function formatReminder(items, today = localDate()) {
     const l = it.letter;
     const when = it.tenggat < today ? `⚠️ lewat (${tgl(it.tenggat)})` : it.tenggat === today ? '🔴 hari ini' : `🟡 ${tgl(it.tenggat)}`;
     const what = it.jenis === 'disposisi' ? `Disposisi ke ${esc(it.disposisi.kepada)}` : 'Surat';
-    lines.push(`${when} · ${what}\n<b>${esc(l.agenda)}</b> ${esc(l.nomor)}\n${esc(l.perihal)}`);
+    // Surat rahasia: hanya nomor agenda, tanpa nomor surat, perihal, atau tujuan disposisi.
+    if (l.sifat === 'rahasia') lines.push(`${when} · ${it.jenis === 'disposisi' ? 'Disposisi' : 'Surat'} 🔒 rahasia\n<b>${esc(l.agenda)}</b>`);
+    else lines.push(`${when} · ${what}\n<b>${esc(l.agenda)}</b> ${esc(l.nomor)}\n${esc(l.perihal)}`);
     lines.push('');
   }
   lines.push('#PENGINGAT');

@@ -46,6 +46,14 @@ function canDeleteLetter(u, l) {
   return PENGELOLA.includes(u.role) || (u.role === 'admin_kerjasama' && l.ruang === 'kerjasama');
 }
 
+/** Menyetujui konsep surat keluar. */
+function canApproveKonsep(u, l) {
+  if (!u || !canSeeLetter(u, l)) return false;
+  if (u.role === 'superadmin') return true;
+  if (l.ruang === 'kerjasama') return u.role === 'admin_kerjasama';
+  return ['admin', 'pimpinan'].includes(u.role);
+}
+
 /** Petugas kepegawaian: melihat semua cuti dan mengisi catatan cuti. */
 function isPetugasCuti(u) {
   return !!u && (PENGELOLA.includes(u.role) || !!u.kepegawaian);
@@ -65,4 +73,4 @@ function canSeeCuti(u, c, settings) {
   return lc(c.pemohon) === lc(u.username) || isPetugasCuti(u) || canDecideCuti(u, c, 'atasan', settings) || canDecideCuti(u, c, 'pejabat', settings);
 }
 
-module.exports = { ruangAkses, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };
+module.exports = { ruangAkses, canApproveKonsep, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };

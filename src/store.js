@@ -13,6 +13,7 @@ const RANK = { superadmin: 3, admin: 2, admin_umum: 1, admin_prodi: 1, admin_ker
 const RUANG = ['umum', 'kerjasama'];
 const { ruangAkses } = require('./akses');
 const { installCuti, normalizeCuti, CUTI_SETTINGS } = require('./cuti');
+const { installAlur, isKonsep } = require('./alur');
 const MAX_ACTIVITY = 2000;
 const MAX_FILES = 10;
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
@@ -70,6 +71,8 @@ function normalizeLetter(l) {
     if (m && !l.tahun) l.tahun = m[2];
   }
   if (!l.tahun) l.tahun = String(l.tanggal || '').slice(0, 4);
+  if (!Array.isArray(l.ekspedisi)) l.ekspedisi = [];
+  if (l.batal === undefined) l.batal = null;
   return l;
 }
 
@@ -219,6 +222,54 @@ class LetterStore {
     for (const a of [...remote.activity, ...this.activity]) acts.set(a.id, a);
     this.activity = [...acts.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_ACTIVITY);
     if ((remote.updatedAt || '') > (this.updatedAt || '')) this.updatedAt = remote.updatedAt;
+    this._fixDuplicates();
+  }
+
+  /**
+   * Dua komputer yang mencatat surat hampir bersamaan bisa mengambil nomor yang sama.
+   * Setelah data digabung, surat yang dibuat belakangan mendapat nomor kosong berikutnya.
+   * Urutannya pasti (waktu dibuat, lalu id) sehingga semua komputer memperbaiki dengan cara yang sama.
+   */
+  _fixDuplicates() {
+    const order = (a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || String(a.id).localeCompare(String(b.id));
+    const fixed = [];
+    const fix = (keyOf, numOf, apply) => {
+      const groups = new Map();
+      for (const l of this.letters) {
+        const n = numOf(l);
+        if (!n) continue;
+        const k = keyOf(l);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(l);
+      }
+      for (const list of groups.values()) {
+        const used = new Set();
+        for (const l of list.sort(order)) {
+          const n = numOf(l);
+          if (!used.has(n)) { used.add(n); continue; }
+          const baru = LetterStore._firstFree(new Set([...list.map(numOf), ...used]));
+          used.add(baru);
+          apply(l, baru);
+          fixed.push(l);
+        }
+      }
+    };
+    fix((l) => `${l.ruang}|${l.jenis}|${l.tahun}`, (l) => l.no, (l, n) => {
+      const lama = l.agenda;
+      Object.assign(l, { no: n, agenda: lama.replace(/\/\d+\//, `/${String(n).padStart(4, '0')}/`) });
+      this._log(null, 'nomor ganda diperbaiki', `${lama} → ${l.agenda}`);
+    });
+    fix((l) => `${l.ruang}|${l.nomorTahun}`, (l) => l.nomorUrut, (l, n) => {
+      const lama = l.nomor;
+      l.nomorUrut = n;
+      l.nomor = this.formatNomor(n, { tanggal: l.tanggal, kode: l.klasifikasi });
+      this._log(null, 'nomor surat ganda diperbaiki', `${lama} → ${l.nomor}`);
+    });
+    for (const l of fixed) {
+      l.updatedAt = now();
+      if (this.tg) this._updateCaptions(l).catch(() => {});
+    }
+    return fixed.length;
   }
 
 
@@ -354,7 +405,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, profil: u.profil || null } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', profil: u.profil || null } : null;
   }
 
   checkLogin(username, password) {
@@ -366,6 +417,44 @@ class LetterStore {
     const { hash } = hashPassword(password, u.salt);
     const ok = crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(u.hash, 'hex'));
     return ok ? u : null;
+  }
+
+  /** Kode sekali pakai (berlaku 15 menit) untuk menghubungkan akun ke Telegram pribadi. */
+  createLinkCode(username) {
+    return this.mutate(() => {
+      const u = this.getUser(username);
+      if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
+      u.telegramKode = { kode: crypto.randomBytes(5).toString('hex'), exp: Date.now() + 15 * 60 * 1000 };
+      u.updatedAt = now();
+      return u.telegramKode.kode;
+    });
+  }
+
+  /** Dipanggil bot saat pengguna mengirim kode. Mengembalikan pengguna yang terhubung, atau null. */
+  linkTelegram(kode, from) {
+    kode = String(kode || '').trim().toLowerCase();
+    return this.mutate(() => {
+      const u = this.activeUsers().find((x) => x.telegramKode && x.telegramKode.kode === kode && x.telegramKode.exp > Date.now());
+      if (!u) return null;
+      // Satu akun Telegram hanya untuk satu pengguna.
+      for (const x of this.activeUsers()) if (x !== u && x.telegramId === from.id) { delete x.telegramId; delete x.telegramNama; x.updatedAt = now(); }
+      u.telegramId = from.id;
+      u.telegramNama = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : 'Telegram');
+      delete u.telegramKode;
+      u.updatedAt = now();
+      this._log(u.username, 'telegram dihubungkan', u.telegramNama);
+      return u;
+    });
+  }
+
+  unlinkTelegram(username) {
+    return this.mutate(() => {
+      const u = this.getUser(username);
+      if (!u) return;
+      delete u.telegramId; delete u.telegramNama; delete u.telegramKode;
+      u.updatedAt = now();
+      this._log(u.username, 'telegram diputus');
+    });
   }
 
   /** Mencatat aktivitas (dipanggil di dalam mutate). */
@@ -440,6 +529,7 @@ class LetterStore {
         if (u.role === 'superadmin' && this._superCount() === 1) throw httpError(400, 'Harus ada minimal satu Super Admin');
         changes.push(`peran ${u.role} → ${role}`);
         u.role = role;
+        u.sesi = (u.sesi || 0) + 1;
       }
       if (nama !== undefined && (str(nama, 100) || u.username) !== u.nama) { u.nama = str(nama, 100) || u.username; changes.push('nama'); }
       if (unit !== undefined || kepegawaian !== undefined) {
@@ -452,6 +542,7 @@ class LetterStore {
       if (password !== undefined && password !== '') {
         if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
         Object.assign(u, hashPassword(password));
+        u.sesi = (u.sesi || 0) + 1; // keluarkan sesi lain yang masih login
         changes.push('password');
       }
       u.updatedAt = now();
@@ -491,7 +582,7 @@ class LetterStore {
           const n = Number(input[k]);
           if (!(n >= 0 && n <= 365)) throw httpError(400, 'Jatah cuti tahunan tidak valid');
           s[k] = n;
-        } else s[k] = str(input[k], 200);
+        } else s[k] = str(input[k], k === 'hariLibur' ? 6000 : 200);
       }
       for (const k of DISPOSISI_SETTINGS) if (input[k] !== undefined) s[k] = str(input[k], 200);
       if (input.logo !== undefined) {
@@ -609,7 +700,7 @@ class LetterStore {
     const limit = addDays(localDate(), days);
     const out = [];
     for (const l of this.letters) {
-      if (l.status === 'selesai') continue;
+      if (l.status === 'selesai' || l.batal || isKonsep(l)) continue;
       if (ruang && l.ruang !== ruang) continue;
       if (l.tenggat && l.tenggat <= limit) out.push({ letter: l, tenggat: l.tenggat, jenis: 'surat' });
       for (const d of l.disposisi) {
@@ -627,8 +718,9 @@ class LetterStore {
     for (const l of letters) {
       s[l.jenis] = (s[l.jenis] || 0) + 1;
       if ((l.tanggal || '').startsWith(year)) s.tahunIni++;
-      if (l.status !== 'selesai') s.belumSelesai++;
-      if (l.status !== 'selesai' && l.tenggat && l.tenggat <= limit) s.tenggatDekat++;
+      const aktif = l.status !== 'selesai' && !l.batal && !isKonsep(l);
+      if (aktif) s.belumSelesai++;
+      if (aktif && l.tenggat && l.tenggat <= limit) s.tenggatDekat++;
       for (const f of l.files) s.totalBytes += f.size || 0;
     }
     s.lastSync = this.lastSync;
@@ -688,6 +780,8 @@ class LetterStore {
     if (!files.length) throw httpError(400, 'Berkas surat wajib diunggah');
     if (files.length > MAX_FILES) throw httpError(400, `Maksimal ${MAX_FILES} berkas per surat`);
     const autoNomor = meta.jenis === 'keluar' && (input.nomorOtomatis === '1' || input.nomorOtomatis === true);
+    // Surat keluar bisa dicatat sebagai konsep: nomor baru terbit setelah disetujui Pimpinan.
+    const konsep = meta.jenis === 'keluar' && (input.konsep === '1' || input.konsep === true);
     if (!meta.nomor && !autoNomor) throw httpError(400, 'Nomor surat wajib diisi');
     const letter = normalizeLetter({
       id: crypto.randomUUID(),
@@ -695,7 +789,8 @@ class LetterStore {
       ...meta,
       ruang,
       unit: (this.getUser(user) || {}).unit || '',
-      nomor: meta.nomor || '(otomatis)',
+      nomor: meta.nomor || (konsep ? '(menunggu persetujuan)' : '(otomatis)'),
+      ...(konsep ? { persetujuan: { status: 'menunggu', diajukan: now() }, nomorOtomatis: autoNomor, kodeSurat: str(input.kodeSurat, 40) } : {}),
       files: [],
       createdAt: now(),
       updatedAt: now(),
@@ -706,14 +801,15 @@ class LetterStore {
     await this.mutate(() => {
       // Surat masuk dinomori menurut tahun diterima, surat keluar menurut tahun surat.
       const tahun = (meta.jenis === 'masuk' && meta.tanggalDiterima ? meta.tanggalDiterima : meta.tanggal).slice(0, 4);
-      Object.assign(letter, { tahun }, this._nextAgenda(meta.jenis, tahun, ruang));
-      if (autoNomor) {
+      if (konsep) Object.assign(letter, { tahun, no: null, agenda: '(konsep)' });
+      else Object.assign(letter, { tahun }, this._nextAgenda(meta.jenis, tahun, ruang));
+      if (autoNomor && !konsep) {
         const year = meta.tanggal.slice(0, 4);
         letter.nomorUrut = this._nextNomorUrut(year, ruang);
         letter.nomorTahun = year;
         letter.nomor = this.formatNomor(letter.nomorUrut, { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
       }
-      letter.history.push({ at: now(), by: user || null, aksi: 'dibuat' });
+      letter.history.push({ at: now(), by: user || null, aksi: konsep ? 'konsep diajukan' : 'dibuat' });
       this._log(user, 'surat dibuat', `${letter.agenda} ${letter.nomor} — ${letter.perihal}`);
       letter.updatedAt = now();
       this.letters.push(letter);
@@ -722,7 +818,7 @@ class LetterStore {
     return letter;
   }
 
-  async update(id, input, user, { ruang } = {}) {
+  async update(id, input, user, { ruang, unit } = {}) {
     const letter = await this.mutate(() => {
       const l = this.get(id);
       if (!l) throw httpError(404, 'Surat tidak ditemukan');
@@ -737,6 +833,7 @@ class LetterStore {
         if (!STATUS.includes(input.status)) throw httpError(400, 'Status tidak valid');
         meta.status = input.status;
       }
+      if (unit !== undefined) meta.unit = str(unit, 60);
       const pindahRuang = meta.ruang && meta.ruang !== l.ruang;
       Object.assign(l, meta, { updatedAt: now() });
       if (pindahRuang) {
@@ -782,6 +879,23 @@ class LetterStore {
       });
     }
     return { letter, warning };
+  }
+
+  /** Mengisi unit surat lama (yang belum punya unit) dari unit pencatatnya saat ini. */
+  fillUnits(actor) {
+    return this.mutate(() => {
+      let n = 0;
+      for (const l of this.letters) {
+        if (l.unit) continue;
+        const u = this.getUser(l.createdBy);
+        if (!u || !u.unit) continue;
+        l.unit = u.unit;
+        l.updatedAt = now();
+        n++;
+      }
+      if (n) this._log(actor, 'unit surat lama diisi', `${n} surat`);
+      return n;
+    });
   }
 
   // ---------- lampiran ----------
@@ -964,8 +1078,15 @@ function validateDisposisi(input) {
 }
 
 function caption(l) {
+  const tanda = l.batal ? '#BATAL ' : isKonsep(l) ? '#KONSEP ' : '';
+  return tanda + captionIsi(l);
+}
+
+function captionIsi(l) {
   // Surat Kerjasama: keterangan di Telegram dibuat seminimal mungkin.
   if (l.ruang === 'kerjasama') return `#KERJASAMA #SURAT_${l.jenis.toUpperCase()}\nAgenda: ${l.agenda}\nID: ${l.id}`;
+  // Surat rahasia: isi tidak ditulis di Telegram.
+  if (l.sifat === 'rahasia') return `#RAHASIA #SURAT_${l.jenis.toUpperCase()}\nAgenda: ${l.agenda}\nID: ${l.id}`;
   const lines = [
     `#SURAT_${l.jenis.toUpperCase()} #${l.sifat}`,
     `Agenda: ${l.agenda}`,
@@ -982,6 +1103,7 @@ function caption(l) {
 }
 
 installCuti(LetterStore);
+installAlur(LetterStore);
 
 module.exports = {
   LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,

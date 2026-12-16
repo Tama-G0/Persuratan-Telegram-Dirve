@@ -76,8 +76,16 @@
     $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : user.role === 'admin_kerjasama' ? ' ks' : ''}`;
     $$('[data-perm]').forEach((el) => el.classList.toggle('hidden', !can(el.dataset.perm)));
     $('#side-ruang').classList.toggle('hidden', !isSuper());
+    const penyetuju = ['superadmin', 'admin', 'pimpinan', 'admin_kerjasama'].includes(user.role);
+    $('#nav-setuju').classList.toggle('hidden', !penyetuju);
+    $('#st-setuju-card').classList.toggle('hidden', !penyetuju);
+    $('#tg-btn').classList.toggle('hidden', !can('lihat'));
     $('#side-surat-title').textContent = user.role === 'admin_kerjasama' ? 'Surat Kerjasama' : 'Surat';
-    state.ruang = '';
+    state.ruang = ''; state.jenis = ''; state.page = 1;
+    // Filter dari sesi akun sebelumnya tidak terbawa.
+    for (const el of $('#filter-form').elements) if (el.name) el.value = '';
+    $$('.stat').forEach((x) => x.classList.remove('active'));
+    $$('.tab[data-jenis]').forEach((x) => x.classList.toggle('active', x.dataset.jenis === ''));
     const jam = new Date().getHours();
     const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
     $('#hero-greet').textContent = `${sapa}, ${user.nama || user.username} 👋`;
@@ -140,6 +148,7 @@
     const untuk = $('#filter-form').untukSaya.value === '1';
     if (state.view === 'cuti') $('#nav-cuti').classList.add('active');
     else if (untuk) $('#nav-untuk').classList.add('active');
+    else if ($('#filter-form').konsep.value) $('#nav-setuju').classList.add('active');
     else {
       const j = $(`.side-item[data-menu-jenis="${state.jenis}"]`); if (j) j.classList.add('active');
       if (isSuper()) { const r = $(`.side-item[data-menu-ruang="${state.ruang}"]`); if (r) r.classList.add('active'); }
@@ -150,11 +159,14 @@
       : `${state.me && state.me.role === 'admin_kerjasama' ? 'Kerjasama · ' : ''}${jenisLabel}${ruangLabel ? ` · ${ruangLabel}` : ''}`;
   }
   $$('[data-menu-jenis]').forEach((b) => b.addEventListener('click', () => {
-    $('#filter-form').untukSaya.value = '';
+    $('#filter-form').untukSaya.value = ''; $('#filter-form').konsep.value = '';
     setTab(b.dataset.menuJenis); showView('surat'); reload();
   }));
   $('#nav-untuk').addEventListener('click', () => {
     const f = $('#filter-form'); f.reset(); f.untukSaya.value = '1'; setTab(''); showView('surat');
+  });
+  $('#nav-setuju').addEventListener('click', () => {
+    const f = $('#filter-form'); f.reset(); f.konsep.value = 'menunggu'; setTab(''); showView('surat');
   });
   $$('[data-menu-ruang]').forEach((b) => b.addEventListener('click', () => {
     state.ruang = b.dataset.menuRuang; showView('surat'); reload(); loadStats().catch(() => {});
@@ -187,6 +199,9 @@
     $('#st-belum').textContent = s.belumSelesai;
     $('#st-tenggat').textContent = s.tenggatDekat;
     $('#st-untuk').textContent = s.untukSaya || 0;
+    $('#st-setuju').textContent = s.menungguPersetujuan || 0;
+    $('#nav-setuju-n').textContent = s.menungguPersetujuan || '';
+    $('#nav-setuju-n').classList.toggle('hidden', !s.menungguPersetujuan);
     const el = $('#sync-status');
     if (s.lastSync && s.lastSync.ok === false) {
       el.textContent = '⚠ Sinkron Telegram tertunda'; el.title = s.lastSync.error || ''; el.className = 'sync warn';
@@ -225,7 +240,11 @@
     const initials = String(label).split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase();
     return `<span class="name-chip" style="--bg:${bg};--fg:${fg}"><i>${esc(initials || '?')}</i>${esc(label)}</span>`;
   }
-  const noLabel = (l) => `${l.jenis === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} No. ${l.no ?? l.agenda}${l.tahun ? ` (${l.tahun})` : ''}`;
+  const isKonsep = (l) => !!(l.persetujuan && l.persetujuan.status !== 'disetujui');
+  const noLabel = (l) => (isKonsep(l) ? `Konsep Surat Keluar: ${l.perihal}`
+    : `${l.jenis === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} No. ${l.no ?? l.agenda}${l.tahun ? ` (${l.tahun})` : ''}`);
+  const konsepBadge = (l) => (!isKonsep(l) ? ''
+    : l.persetujuan.status === 'ditolak' ? '<div><span class="badge st-tolak">Konsep dikembalikan</span></div>' : '<div><span class="badge konsep">Konsep · menunggu</span></div>');
 
   function renderPager(total) {
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -259,8 +278,8 @@
     state.page = Math.min(Math.max(1, state.page || 1), pages);
     const shown = state.items.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
     $('#letters-body').innerHTML = shown.map((l) => `
-      <tr data-id="${esc(l.id)}">
-        <td class="col-no"><b class="no">${esc(l.no ?? l.agenda)}</b>${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
+      <tr data-id="${esc(l.id)}" class="${l.batal ? 'is-batal' : ''}">
+        <td class="col-no"><b class="no">${esc(l.no ?? (l.persetujuan ? '–' : l.agenda))}</b>${l.batal ? '<div><span class="badge batal">Batal</span></div>' : ''}${konsepBadge(l)}${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
         <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span></td>
         <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
         <td class="nowrap">${l.jenis === 'masuk' ? esc(fmtDate(l.tanggalDiterima)) : '<span class="muted">-</span>'}</td>
@@ -298,6 +317,7 @@
     if (q === 'belum') f.status.value = 'belum';
     f.tenggat.value = q === 'tenggat' ? '1' : '';
     f.untukSaya.value = q === 'untuk' ? '1' : '';
+    f.konsep.value = q === 'setuju' ? 'menunggu' : '';
     $$('.stat').forEach((x) => x.classList.toggle('active', x === b && q !== ''));
     reload();
   }));
@@ -305,7 +325,7 @@
   let searchTimer;
   $('#filter-form').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(reload, 250); });
   $('#filter-form').addEventListener('submit', (e) => e.preventDefault());
-  $('#filter-form').addEventListener('reset', (e) => { e.target.tenggat.value = ''; e.target.untukSaya.value = ''; $$('.stat').forEach((x) => x.classList.remove('active')); setTimeout(reload, 0); });
+  $('#filter-form').addEventListener('reset', (e) => { e.target.tenggat.value = ''; e.target.untukSaya.value = ''; e.target.konsep.value = ''; $$('.stat').forEach((x) => x.classList.remove('active')); setTimeout(reload, 0); });
   $('#export-btn').addEventListener('click', () => { window.location.href = `/api/letters/export.csv?${filterParams()}`; });
 
   // ---------- form surat ----------
@@ -323,13 +343,16 @@
     $('#pihak-label').textContent = masuk ? 'Pengirim' : 'Tujuan / penerima';
     $('#diterima-wrap').classList.toggle('hidden', !masuk);
     $('#auto-wrap').classList.toggle('hidden', masuk || !!state.editing);
-    if (masuk) form.nomorOtomatis.checked = false;
+    $('#konsep-wrap').classList.toggle('hidden', masuk || !!state.editing);
+    if (masuk) { form.nomorOtomatis.checked = false; form.konsep.checked = false; }
     form.nomor.disabled = form.nomorOtomatis.checked;
-    form.nomor.required = !form.nomorOtomatis.checked;
+    form.nomor.required = !form.nomorOtomatis.checked && !form.konsep.checked;
+    $('#save-btn').textContent = form.konsep.checked ? 'Ajukan konsep' : 'Simpan';
     updateAutoPreview();
   }
   form.jenis.addEventListener('change', syncFormLabels);
   form.nomorOtomatis.addEventListener('change', syncFormLabels);
+  form.konsep.addEventListener('change', syncFormLabels);
   form.tanggal.addEventListener('change', updateAutoPreview);
   form.ruang.addEventListener('change', updateAutoPreview);
   form.klasifikasi.addEventListener('input', () => { clearTimeout(form._t); form._t = setTimeout(updateAutoPreview, 300); });
@@ -343,6 +366,8 @@
     $('#status-wrap').classList.toggle('hidden', !letter);
     form.berkas.required = !letter;
     $('#ruang-wrap').classList.toggle('hidden', !isSuper());
+    $('#unit-wrap').classList.toggle('hidden', !(letter && can('kelola')));
+    form.unit.value = letter ? letter.unit || '' : '';
     form.ruang.value = letter ? letter.ruang || 'umum' : state.ruang || 'umum';
     if (letter) {
       for (const k of ['jenis', 'sifat', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'keterangan', 'tenggat', 'status']) form[k].value = letter[k] || '';
@@ -366,15 +391,18 @@
       if (state.editing) {
         const fd = new FormData(form); fd.delete('berkas'); fd.delete('nomorOtomatis');
         if (!isSuper()) fd.delete('ruang');
+        if (!can('kelola')) fd.delete('unit');
         const l = await api(`/letters/${encodeURIComponent(state.editing.id)}`, json('PUT', Object.fromEntries(fd)));
         toast('Perubahan disimpan');
         if ($('#detail-dialog').open) renderDetail(l);
       } else {
         const fd = new FormData(form);
         if (!isSuper()) fd.delete('ruang');
+        fd.delete('unit');
         if (form.nomorOtomatis.checked) fd.set('nomor', '');
         const created = await api('/letters', { method: 'POST', body: fd });
-        toast(`Tersimpan: ${noLabel(created)}${form.nomorOtomatis.checked ? `, nomor ${created.nomor}` : ''}`);
+        toast(isKonsep(created) ? 'Konsep diajukan. No. urut & nomor surat terbit setelah disetujui Pimpinan.'
+          : `Tersimpan: ${noLabel(created)}${form.nomorOtomatis.checked ? `, nomor ${created.nomor}` : ''}`);
       }
       dlg.close();
       await Promise.all([loadLetters(), loadStats()]);
@@ -403,7 +431,7 @@
       ? `<select id="status-select">${['baru', 'diproses', 'selesai'].map((s) => `<option ${s === l.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`
       : esc(l.status);
     const rows = [
-      ['No. urut', esc(`${l.no ?? l.agenda}${l.tahun ? ` / ${l.tahun}` : ''}`)], ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
+      ['No. urut', isKonsep(l) ? '<span class="muted">terbit setelah konsep disetujui</span>' : esc(`${l.no ?? l.agenda}${l.tahun ? ` / ${l.tahun}` : ''}`)], ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
       ...(l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
       ['Perihal', esc(l.perihal)], ['Klasifikasi', esc(l.klasifikasi || '-')], ['Sifat', esc(l.sifat)],
       ...(isSuper() ? [['Ruang', l.ruang === 'kerjasama' ? '<span class="badge ks">Ruang Kerjasama</span>' : 'Ruang Umum']] : []),
@@ -448,8 +476,93 @@
     $('#detail-edit').classList.toggle('hidden', !bisa.ubah);
     $('#detail-delete').classList.toggle('hidden', !bisa.hapus);
     $('#detail-dialog .row-actions').classList.toggle('hidden', !bisa.ubah);
+    $('#detail-batal').classList.toggle('hidden', !bisa.ubah || !!l.batal || isKonsep(l));
+    $('#detail-pulihkan').classList.toggle('hidden', !bisa.ubah || !l.batal);
+    renderAlur(l);
+    renderEkspedisi(l);
     loadPenerima(l).catch(() => {});
   }
+
+  // Kotak status di atas detail: surat batal, konsep menunggu/dikembalikan.
+  function renderAlur(l) {
+    const box = $('#detail-alur');
+    const p = l.persetujuan;
+    const bisa = l.bisa || {};
+    let html = '';
+    if (l.batal) {
+      html = `<div class="alur-box batal">⛔ <b>Surat ini dibatalkan</b> · ${esc(l.batal.by || '-')} · ${esc(fmtTime(l.batal.at))}<br>Alasan: ${esc(l.batal.alasan)}
+        <div class="muted small-note">Nomornya tetap tercatat di buku agenda dan tidak dipakai ulang.</div></div>`;
+    } else if (p && p.status === 'menunggu') {
+      html = `<div class="alur-box konsep">📝 <b>Konsep menunggu persetujuan Pimpinan.</b> No. urut${l.nomorOtomatis ? ' dan nomor surat' : ''} terbit setelah disetujui.
+        ${bisa.setujui ? `<label>Tanggal surat<input type="date" id="ks-tanggal" value="${esc(l.tanggal)}"></label>
+          <textarea id="ks-catatan" rows="2" maxlength="500" placeholder="Catatan (wajib bila dikembalikan untuk perbaikan)"></textarea>
+          <div class="row"><button type="button" class="btn primary small" id="ks-setuju">✓ Setujui &amp; terbitkan nomor</button>
+          <button type="button" class="btn danger small" id="ks-tolak">↩ Kembalikan untuk perbaikan</button></div>` : ''}</div>`;
+    } else if (p && p.status === 'ditolak') {
+      html = `<div class="alur-box ditolak">↩ <b>Konsep dikembalikan</b> oleh ${esc(p.oleh || '-')} · ${esc(fmtTime(p.at))}<br>Catatan: ${esc(p.catatan || '-')}
+        ${bisa.ubah ? '<div class="row"><span class="muted">Perbaiki dengan tombol Ubah / ganti lampiran, lalu:</span><button type="button" class="btn primary small" id="ks-ulang">Ajukan ulang</button></div>' : ''}</div>`;
+    } else if (p && p.status === 'disetujui') {
+      html = `<div class="alur-box" style="background:#ecfdf5;border:1px solid #86efac">✓ Konsep disetujui ${esc(p.oleh || '')} · ${esc(fmtTime(p.at))}${p.catatan ? `<br>Catatan: ${esc(p.catatan)}` : ''}</div>`;
+    }
+    box.innerHTML = html;
+    const putus = (setuju) => act(() => api(`/letters/${encodeURIComponent(l.id)}/persetujuan`, json('POST', { setuju, catatan: $('#ks-catatan').value, tanggal: $('#ks-tanggal').value })),
+      setuju ? 'Konsep disetujui, nomor surat terbit' : 'Konsep dikembalikan ke pencatat');
+    if ($('#ks-setuju')) $('#ks-setuju').addEventListener('click', () => putus(true));
+    if ($('#ks-tolak')) $('#ks-tolak').addEventListener('click', () => putus(false));
+    if ($('#ks-ulang')) $('#ks-ulang').addEventListener('click', () => act(() => api(`/letters/${encodeURIComponent(l.id)}/ajukan-ulang`, { method: 'POST' }), 'Konsep diajukan ulang'));
+  }
+
+  const CARA = { langsung: 'Diantar langsung', kurir: 'Kurir', pos: 'Pos', ekspedisi: 'Jasa ekspedisi', email: 'Email', lainnya: 'Lainnya' };
+  function renderEkspedisi(l) {
+    const show = l.jenis === 'keluar' && !isKonsep(l);
+    $('#eksp-wrap').classList.toggle('hidden', !show);
+    if (!show) return;
+    const bisa = l.bisa || {};
+    const list = l.ekspedisi || [];
+    $('#eksp-list').innerHTML = list.length ? list.map((e) => `
+      <div class="dispo eksp" data-eid="${esc(e.id)}">
+        <div class="head"><b>📦 ${esc(e.penerima)}</b><span class="badge ${e.diterimaOleh ? 'st-selesai' : 'st-diproses'}">${e.diterimaOleh ? 'diterima' : 'dikirim'}</span></div>
+        <div class="meta">${esc(fmtDate(e.tanggal))} · ${esc(CARA[e.cara] || e.cara)}${e.resi ? ` · ${esc(e.resi)}` : ''} · dicatat ${esc(e.by || '-')}</div>
+        ${e.diterimaOleh ? `<div class="meta">Diterima oleh ${esc(e.diterimaOleh)}${e.tanggalTerima ? `, ${esc(fmtDate(e.tanggalTerima))}` : ''}</div>` : ''}
+        ${bisa.kirim ? `<div class="terima"><input data-eterima placeholder="Diterima oleh" value="${esc(e.diterimaOleh)}" maxlength="150"><input data-etgl type="date" value="${esc(e.tanggalTerima)}">
+          ${bisa.ubah ? '<button type="button" class="btn ghost small" data-edel title="Hapus catatan pengiriman">✕</button>' : ''}</div>` : ''}
+      </div>`).join('') : '<p class="muted">Belum dicatat pengirimannya.</p>';
+    const f = $('#eksp-form');
+    f.classList.toggle('hidden', !bisa.kirim);
+    if (!f.tanggal.value) f.tanggal.value = today();
+  }
+  $('#eksp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const l = await act(() => api(`/letters/${encodeURIComponent(state.current.id)}/ekspedisi`, json('POST', Object.fromEntries(new FormData(e.target)))), 'Pengiriman dicatat di buku ekspedisi');
+    if (l) { e.target.reset(); e.target.tanggal.value = today(); }
+  });
+  $('#eksp-list').addEventListener('change', (e) => {
+    const box = e.target.closest('[data-eid]');
+    if (!box) return;
+    const body = { diterimaOleh: box.querySelector('[data-eterima]').value, tanggalTerima: box.querySelector('[data-etgl]').value };
+    if (body.diterimaOleh && !body.tanggalTerima) body.tanggalTerima = today();
+    act(() => api(`/letters/${encodeURIComponent(state.current.id)}/ekspedisi/${encodeURIComponent(box.dataset.eid)}`, json('PUT', body)), 'Data penerimaan disimpan');
+  });
+  $('#eksp-list').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-edel]');
+    if (!del || !confirm('Hapus catatan pengiriman ini?')) return;
+    act(() => api(`/letters/${encodeURIComponent(state.current.id)}/ekspedisi/${encodeURIComponent(del.closest('[data-eid]').dataset.eid)}`, { method: 'DELETE' }), 'Catatan pengiriman dihapus');
+  });
+  $('#detail-batal').addEventListener('click', () => {
+    const l = state.current;
+    $('#batal-form').reset();
+    $('#batal-info').textContent = `${noLabel(l)} · ${l.nomor}`;
+    $('#batal-dialog').showModal();
+  });
+  $('#batal-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const l = await act(() => api(`/letters/${encodeURIComponent(state.current.id)}/batal`, json('POST', { alasan: e.target.alasan.value })), 'Surat ditandai BATAL');
+    if (l) $('#batal-dialog').close();
+  });
+  $('#detail-pulihkan').addEventListener('click', () => {
+    if (!confirm('Cabut pembatalan surat ini?')) return;
+    act(() => api(`/letters/${encodeURIComponent(state.current.id)}/pulihkan`, { method: 'POST' }), 'Pembatalan dicabut');
+  });
 
   const fileUrl = (l, f) => (f ? `/api/letters/${encodeURIComponent(l.id)}/files/${encodeURIComponent(f.id)}` : '#');
 
@@ -542,7 +655,7 @@
   $('#detail-print').addEventListener('click', () => window.open(`/cetak/disposisi/${encodeURIComponent(state.current.id)}`, '_blank'));
   $('#detail-delete').addEventListener('click', async () => {
     const l = state.current;
-    if (!confirm(`Hapus ${noLabel(l)} (${l.nomor})? Semua berkasnya di Telegram juga akan dihapus.`)) return;
+    if (!confirm(`Hapus ${noLabel(l)} (${l.nomor})? Semua berkasnya di Telegram juga akan dihapus.\n\nSaran: untuk surat yang tidak jadi dipakai, gunakan "Batalkan surat" agar nomornya tetap tercatat.`)) return;
     try {
       const r = await api(`/letters/${encodeURIComponent(l.id)}`, { method: 'DELETE' });
       ddlg.close();
@@ -602,6 +715,9 @@
       }
     } catch (err) { $('#users-error').textContent = err.message; }
   });
+  $('#fill-units').addEventListener('click', async () => {
+    try { const r = await api('/letters/isi-unit', { method: 'POST' }); toast(`${r.jumlah} surat lama diberi unit`); reload(); } catch (e) { $('#users-error').textContent = e.message; }
+  });
   $('#user-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('#users-error').textContent = '';
@@ -637,7 +753,7 @@
 
   // ---------- pengaturan ----------
   const sdlg = $('#settings-dialog');
-  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'disposisiJabatan', 'disposisiKota', 'disposisiNama', 'disposisiNip', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'pejabatUser', 'jatahCutiTahunan'];
+  const SETTING_FIELDS = ['namaInstansi', 'kodeInstansi', 'formatNomor', 'pengingatJam', 'disposisiJabatan', 'disposisiKota', 'disposisiNama', 'disposisiNip', 'cutiKota', 'cutiKepada', 'cutiDi', 'atasanNama', 'atasanNip', 'pejabatJabatan', 'pejabatNama', 'pejabatNip', 'pejabatUser', 'jatahCutiTahunan', 'hariLibur'];
   const sform = $('#settings-form');
   function formatPreview() {
     const d = today().split('-');
@@ -751,6 +867,45 @@
   });
 
   // ---------- ganti password ----------
+  // ---------- notifikasi Telegram pribadi ----------
+  async function renderTg() {
+    const { user } = await api('/me');
+    const linked = !!user.telegram;
+    $('#tg-status').innerHTML = linked ? `<p>✅ Terhubung ke akun Telegram <b>${esc(user.telegram)}</b>.</p>` : '<p>Belum terhubung.</p>';
+    $('#tg-unlink').classList.toggle('hidden', !linked);
+    $('#tg-test').classList.toggle('hidden', !linked);
+    $('#tg-link').textContent = linked ? 'Hubungkan ulang' : 'Hubungkan';
+    return linked;
+  }
+  $('#tg-btn').addEventListener('click', async () => {
+    $('#tg-error').textContent = ''; $('#tg-kode').classList.add('hidden');
+    try { await renderTg(); } catch (e) { $('#tg-error').textContent = e.message; }
+    $('#tg-dialog').showModal();
+  });
+  $('#tg-link').addEventListener('click', async () => {
+    $('#tg-error').textContent = '';
+    try {
+      const r = await api('/me/telegram', { method: 'POST' });
+      $('#tg-kode').innerHTML = `${r.link ? `<p>1. Klik <a href="${esc(r.link)}" target="_blank" rel="noopener"><b>buka bot @${esc(r.bot)}</b></a> lalu tekan <b>Start</b>.</p><p>Atau kirim ke bot:</p>` : '<p>Kirim pesan ini ke bot Telegram persuratan:</p>'}
+        <p><code>${esc(r.perintah)}</code></p><p class="muted small-note">Kode berlaku 15 menit. Setelah bot membalas "terhubung", klik <b>Kirim tes</b>.</p>`;
+      $('#tg-kode').classList.remove('hidden');
+      clearInterval(state.tgTimer);
+      let n = 0;
+      state.tgTimer = setInterval(async () => {
+        if (!$('#tg-dialog').open || ++n > 60) return clearInterval(state.tgTimer);
+        try { if (await renderTg()) { clearInterval(state.tgTimer); $('#tg-kode').classList.add('hidden'); toast('Telegram terhubung'); } } catch { /* abaikan */ }
+      }, 5000);
+    } catch (e) { $('#tg-error').textContent = e.message; }
+  });
+  $('#tg-test').addEventListener('click', async () => {
+    $('#tg-error').textContent = '';
+    try { await api('/me/telegram/tes', { method: 'POST' }); toast('Pesan tes terkirim, cek Telegram Anda'); } catch (e) { $('#tg-error').textContent = e.message; }
+  });
+  $('#tg-unlink').addEventListener('click', async () => {
+    if (!confirm('Putuskan notifikasi Telegram?')) return;
+    try { await api('/me/telegram', { method: 'DELETE' }); await renderTg(); toast('Notifikasi Telegram diputus'); } catch (e) { $('#tg-error').textContent = e.message; }
+  });
+
   $('#me-btn').addEventListener('click', () => { $('#password-form').reset(); $('#password-error').textContent = ''; $('#password-dialog').showModal(); });
   $('#password-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -767,8 +922,15 @@
     rform.jenis.value = state.jenis;
     if (rform.ruang) rform.ruang.value = state.ruang;
     $('#report-ruang-wrap').classList.toggle('hidden', !isSuper());
+    syncReport();
     $('#report-dialog').showModal();
   });
+  function syncReport() {
+    const eksp = rform.laporan.value === 'ekspedisi';
+    $('#report-jenis-wrap').classList.toggle('hidden', eksp);
+    $('#report-status-wrap').classList.toggle('hidden', eksp);
+  }
+  rform.laporan.addEventListener('change', syncReport);
   $$('[data-range]').forEach((b) => b.addEventListener('click', () => {
     const [y, m] = today().split('-').map(Number);
     const pad = (n) => String(n).padStart(2, '0');
@@ -781,7 +943,10 @@
     e.preventDefault();
     const p = new URLSearchParams();
     for (const [k, v] of new FormData(rform)) if (v) p.set(k, v);
-    window.open(`/cetak/agenda?${p}`, '_blank');
+    const jenisLap = p.get('laporan') === 'ekspedisi' ? 'ekspedisi' : 'agenda';
+    p.delete('laporan');
+    if (jenisLap === 'ekspedisi') { p.delete('jenis'); p.delete('status'); }
+    window.open(`/cetak/${jenisLap}?${p}`, '_blank');
     $('#report-dialog').close();
   });
 
@@ -851,7 +1016,7 @@
     try {
       const r = await api(`/cuti/hari-kerja?mulai=${mulai}&selesai=${selesai}`);
       if (cform.satuan.value === 'hari') cform.lama.value = r.hari;
-      $('#lama-hint').textContent = `${r.hari} hari kerja (Senin–Jumat)`;
+      $('#lama-hint').textContent = `${r.hari} hari kerja (Senin–Jumat${r.libur && r.libur.length ? `, di luar ${r.libur.length} hari libur: ${r.libur.map((x) => `${fmtDate(x.tanggal)}${x.keterangan ? ` ${x.keterangan}` : ''}`).join('; ')}` : ''})`;
     } catch { /* abaikan */ }
   }
   cform.mulai.addEventListener('change', () => { if (!cform.selesai.value || cform.selesai.value < cform.mulai.value) cform.selesai.value = cform.mulai.value; hitungLama(); });

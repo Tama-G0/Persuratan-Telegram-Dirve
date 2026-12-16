@@ -41,12 +41,12 @@ function renderAgenda({ items, filters, settings, user }) {
   const jenis = filters.jenis === 'masuk' ? 'Surat Masuk' : filters.jenis === 'keluar' ? 'Surat Keluar' : 'Surat Masuk & Keluar';
   const periode = filters.dari || filters.sampai ? `Periode ${tgl(filters.dari) || '…'} s.d. ${tgl(filters.sampai) || '…'}` : 'Semua periode';
   const rows = items.map((l, i) => `<tr>
-    <td>${i + 1}</td><td>${esc(l.no ?? l.agenda)}</td><td>${esc(l.jenis === 'masuk' ? 'Masuk' : 'Keluar')}</td>
+    <td>${i + 1}</td><td>${esc(l.no ?? l.agenda)}${l.batal ? '<br><b>BATAL</b>' : ''}</td><td>${esc(l.jenis === 'masuk' ? 'Masuk' : 'Keluar')}</td>
     <td>${esc(l.nomor)}</td><td>${esc(tgl(l.tanggal))}</td>
     ${filters.jenis !== 'keluar' ? `<td>${esc(l.jenis === 'masuk' ? tgl(l.tanggalDiterima) : '-')}</td>` : ''}
     <td>${esc(l.pihak)}</td><td>${esc(l.perihal)}</td><td>${esc(l.sifat)}</td>
     <td>${esc(l.disposisi.map((d) => `${d.kepada} (${d.status})`).join('; ') || '-')}</td>
-    <td>${esc(l.status)}</td><td>${esc(l.pencatat || '')}</td></tr>`).join('');
+    <td>${l.batal ? `Batal: ${esc(l.batal.alasan)}` : esc(l.status)}</td><td>${esc(l.pencatat || '')}</td></tr>`).join('');
   const per = items.reduce((a, l) => { a[l.jenis] = (a[l.jenis] || 0) + 1; return a; }, {});
   const body = `${kop(settings)}
 <h1>Buku Agenda ${esc(jenis)}</h1>
@@ -220,4 +220,22 @@ function renderCuti({ cuti: c, settings: s }) {
   return page({ title: `Formulir Cuti ${c.nama}`, body });
 }
 
-module.exports = { renderAgenda, renderDisposisi, renderCuti };
+const CARA = { langsung: 'Diantar langsung', kurir: 'Kurir', pos: 'Pos', ekspedisi: 'Jasa ekspedisi', email: 'Email', lainnya: 'Lainnya' };
+
+/** Buku ekspedisi: catatan pengiriman surat keluar, dengan kolom paraf penerima. */
+function renderEkspedisi({ rows, filters, settings, user }) {
+  const periode = filters.dari || filters.sampai ? `Periode ${tgl(filters.dari) || '…'} s.d. ${tgl(filters.sampai) || '…'}` : 'Semua periode';
+  const body = `${kop(settings)}
+<h1>Buku Ekspedisi Surat Keluar</h1>
+<p class="sub">${esc(periode)} · ${rows.length} pengiriman</p>
+<table><thead><tr><th>#</th><th>Tgl kirim</th><th>No</th><th>Nomor &amp; tanggal surat</th><th>Perihal</th><th>Dikirim kepada</th><th>Cara / resi</th><th>Diterima oleh</th><th style="width:90px">Paraf</th></tr></thead>
+<tbody>${rows.map(({ letter: l, e }, i) => `<tr><td>${i + 1}</td><td>${esc(tgl(e.tanggal))}</td><td>${esc(l.no ?? l.agenda)}</td>
+  <td>${esc(l.nomor)}<br>${esc(tgl(l.tanggal))}</td><td>${esc(l.sifat === 'rahasia' ? '(rahasia)' : l.perihal)}</td><td>${esc(e.penerima)}</td>
+  <td>${esc(CARA[e.cara] || e.cara)}${e.resi ? `<br>${esc(e.resi)}` : ''}</td>
+  <td>${esc(e.diterimaOleh || '')}${e.tanggalTerima ? `<br>${esc(tgl(e.tanggalTerima))}` : ''}</td><td></td></tr>`).join('')
+  || '<tr><td colspan="9" style="text-align:center">Belum ada pengiriman</td></tr>'}</tbody></table>
+<p style="font-size:9pt;margin-top:10px">Dicetak ${esc(new Date().toLocaleString('id-ID'))} oleh ${esc(user.nama || user.username)}</p>`;
+  return page({ title: 'Buku Ekspedisi', body, landscape: true });
+}
+
+module.exports = { renderAgenda, renderDisposisi, renderCuti, renderEkspedisi };

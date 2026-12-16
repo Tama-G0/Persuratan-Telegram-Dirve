@@ -62,7 +62,7 @@ test('login dengan password salah ditolak, benar diterima', async () => {
   const r = await login('admin', 'rahasia123');
   assert.strictEqual(r.status, 200);
   assert.match(r.headers.get('set-cookie'), /HttpOnly/);
-  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'superadmin', unit: '', kepegawaian: false, profil: null });
+  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'superadmin', unit: '', kepegawaian: false, telegram: '', profil: null });
 });
 
 let firstId;
@@ -308,6 +308,10 @@ test('dua perangkat memakai channel yang sama tetap sinkron', async () => {
   await a.refresh({ force: true }); await a.flush();
   await b.refresh({ force: true });
   for (const s of [a, b]) assert.ok(s.get(la.id) && s.get(lb.id), 'kedua surat ada di kedua perangkat');
+  // Kedua perangkat mencatat bersamaan (sama-sama No 1): setelah digabung nomornya tidak ganda.
+  assert.deepStrictEqual([a.get(la.id).no, a.get(lb.id).no].sort(), [1, 2]);
+  await a.flush(); await b.refresh({ force: true });
+  assert.deepStrictEqual([b.get(la.id).no, b.get(lb.id).no], [a.get(la.id).no, a.get(lb.id).no]);
 
   await b.update(la.id, { perihal: 'Diubah di B' });
   await b.flush();

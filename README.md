@@ -38,6 +38,12 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 - **Menu samping**: ketuk ikon ✉ di kiri atas untuk membuka menu Surat (semua/masuk/keluar), Surat Cuti, Laporan, Pengguna, Pengaturan, Log Aktivitas, Ganti Password, dan Keluar. Super Admin juga bisa memilih ruang (Semua, Umum, Kerjasama).
 - **Logo & kop instansi**: logo tampil di halaman login, menu, kop buku agenda, dan lembar disposisi. Logo bawaan bisa diganti di Pengaturan. Nama instansi boleh dua baris dan selalu rata tengah.
 - **Lembar disposisi**: jabatan, nama, NIP pimpinan, dan kota tanda tangan diatur di Pengaturan.
+- **Konsep surat keluar (v1.8)**: centang *Ajukan sebagai konsep* saat menambah surat keluar. Pimpinan (atau Admin) melihatnya di menu **Persetujuan Konsep**, lalu menyetujui atau mengembalikan dengan catatan. No. urut dan nomor surat otomatis baru terbit setelah disetujui, jadi tidak ada nomor yang terbuang.
+- **Batalkan surat (v1.8)**: surat yang tidak jadi dipakai ditandai *BATAL* beserta alasannya. Datanya tetap tercatat di buku agenda dan nomornya tidak dipakai ulang. Tombol Hapus tetap ada untuk Admin bila surat salah input.
+- **Buku ekspedisi (v1.8)**: catat pengiriman surat keluar (tanggal, cara kirim, no. resi) dan siapa yang menerima. Cetak lewat menu Laporan, pilih *Buku ekspedisi*.
+- **Notifikasi Telegram pribadi (v1.8)**: dari menu **🔔 Notifikasi Telegram**, tiap pengguna menghubungkan akun Telegram-nya sekali. Bot lalu mengirim pesan pribadi saat ada disposisi untuk dia/unitnya, konsep yang perlu disetujui, atau keputusan atas konsepnya. Bot harus berjalan (`BOT_ENABLED` tidak `0`).
+- **Hari libur (v1.8)**: daftar libur nasional & cuti bersama di Pengaturan tidak dihitung sebagai hari cuti.
+- **Keamanan (v1.8)**: isi surat rahasia tidak ikut di pengingat harian, keterangan berkas di channel, maupun notifikasi; ganti password atau peran membuat sesi lama di perangkat lain keluar; nomor ganda dari dua komputer yang mencatat bersamaan diperbaiki otomatis.
 - Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 
 ## Cadangan arsip

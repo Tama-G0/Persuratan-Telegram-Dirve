@@ -62,7 +62,7 @@ async function startMain(config) {
     createBot({ store, telegram, chatId: config.chatId }).start();
     console.log(`Bot pencarian aktif: buka @${me.username} di Telegram dan kirim /cari`);
   }
-  const app = createApp({ store, config });
+  const app = createApp({ store, config: { ...config, botUsername: me.username } });
   app.locals.backup.start();
   return { app, store };
 }

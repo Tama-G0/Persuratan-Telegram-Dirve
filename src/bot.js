@@ -96,6 +96,15 @@ function createBot({ store, telegram, chatId, logger = console }) {
     const msg = u.message;
     if (!msg || !msg.text || msg.chat.type !== 'private') return;
     const chat = msg.chat.id;
+    // Menghubungkan akun aplikasi untuk notifikasi (tidak perlu jadi anggota channel).
+    const link = /^\/(?:start\s+hub_|hubungkan\s+)([a-f0-9]{6,20})\s*$/i.exec(msg.text.trim());
+    if (link) {
+      await store.refresh({ force: true }).catch(() => {});
+      const user = await store.linkTelegram(link[1], msg.from);
+      return telegram.sendMessage(chat, user
+        ? `✅ Akun <b>${esc(user.nama || user.username)}</b> terhubung. Notifikasi disposisi dan persetujuan surat akan dikirim ke sini.`
+        : 'Kode tidak valid atau sudah kedaluwarsa. Buat kode baru dari menu Notifikasi Telegram di aplikasi.', { parse_mode: 'HTML' });
+    }
     if (!(await isMember(msg.from.id))) {
       return telegram.sendMessage(chat, 'Maaf, bot ini hanya untuk anggota channel arsip surat. Minta admin menambahkan Anda ke channel.');
     }
