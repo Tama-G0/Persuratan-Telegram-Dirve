@@ -497,6 +497,7 @@ class LetterStore {
       if (input.driveUrl !== undefined) {
         const u = str(input.driveUrl, 300);
         if (u && !/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) throw httpError(400, 'URL Web App harus diawali https://script.google.com/');
+        if (/\/dev(\?|$)/.test(u)) throw httpError(400, 'Itu URL uji (/dev). Pakai URL dari Deploy > Manage deployments yang berakhiran /exec');
         s.driveUrl = u;
       }
       if (input.driveAktif !== undefined) s.driveAktif = !!input.driveAktif;

@@ -15,7 +15,7 @@ const drive = []; // panggilan ke "Google Apps Script" tiruan
 let driveDown = false;
 const fakeDrive = async (url, opts) => {
   const body = JSON.parse(opts.body);
-  if (driveDown) return new Response('<html>error</html>', { status: 500 });
+  if (driveDown) return new Response('<html>error</html>', { status: driveDown === 401 ? 401 : 500 });
   if (body.token !== store.settings.driveToken) return Response.json({ ok: false, error: 'Token cadangan salah' });
   drive.push(body);
   return Response.json({ ok: true, id: `drv${drive.length}`, folder: 'https://drive.google.com/x' });
@@ -50,6 +50,7 @@ test('surat sebelum cadangan aktif ikut dicadangkan saat "Cadangkan sekarang"', 
   assert.strictEqual((await req('/api/letters', { method: 'POST', body: letterForm() })).status, 201);
   assert.strictEqual((await req('/api/cadangan/sekarang', { method: 'POST' })).status, 400);
   assert.strictEqual((await req('/api/settings', jsonReq('PUT', { driveUrl: 'https://contoh.com/x' }))).status, 400);
+  assert.strictEqual((await req('/api/settings', jsonReq('PUT', { driveUrl: 'https://script.google.com/macros/s/abc/dev' }))).status, 400);
   let r = await req('/api/settings', jsonReq('PUT', { driveAktif: true, driveUrl: 'https://script.google.com/macros/s/abc/exec' }));
   const s = await r.json();
   assert.ok(s.driveToken && s.driveToken.length >= 20);
@@ -78,6 +79,9 @@ test('surat baru langsung dicadangkan otomatis', async () => {
 });
 
 test('Drive gagal: status dicatat, berkas tetap menunggu dicadangkan', async () => {
+  driveDown = 401;
+  const t = await req('/api/cadangan/tes', { method: 'POST' });
+  assert.match((await t.json()).error, /Who has access: Anyone/);
   driveDown = true;
   await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '3/C/2026', perihal: 'Lain' }, 'lain.pdf') });
   const r = await (await req('/api/cadangan/sekarang?tunggu=1', { method: 'POST' })).json();

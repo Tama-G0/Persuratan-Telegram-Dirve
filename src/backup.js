@@ -62,6 +62,9 @@ class DriveBackup {
       redirect: 'follow',
       signal: AbortSignal.timeout(180000),
     });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`HTTP ${res.status}: Web App menolak akses. Deploy ulang dengan "Who has access: Anyone" (bukan "Anyone with Google account" atau "hanya domain"), lalu pakai URL dari Deploy (berakhiran /exec, bukan /dev)`);
+    }
     const text = await res.text();
     let data;
     try { data = JSON.parse(text); } catch {
