@@ -1,0 +1,21 @@
+{
+  "name": "persuratan-telegram-drive",
+  "version": "1.0.0",
+  "description": "Sistem persuratan (surat masuk & keluar) yang menyimpan berkas dan datanya di Telegram",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^5.1.0",
+    "multer": "^2.0.2"
+  }
+}

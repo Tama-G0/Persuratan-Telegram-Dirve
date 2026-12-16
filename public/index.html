@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistem Persuratan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="login-view" class="login hidden">
+    <form id="login-form" class="card login-card">
+      <h1>Sistem Persuratan</h1>
+      <p class="muted">Arsip surat masuk &amp; keluar, tersimpan di Telegram.</p>
+      <label>Username<input name="username" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error"></p>
+      <button class="btn primary" type="submit">Masuk</button>
+    </form>
+  </section>
+
+  <!-- Aplikasi -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="brand">📨 Sistem Persuratan</div>
+      <div class="topbar-right">
+        <span id="sync-status" class="sync"></span>
+        <span id="user-name" class="muted"></span>
+        <button id="logout-btn" class="btn ghost">Keluar</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="stats">
+        <div class="stat"><span class="stat-label">Total surat</span><span id="st-total" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Tahun ini</span><span id="st-tahun" class="stat-value">0</span></div>
+      </section>
+
+      <section class="card">
+        <div class="toolbar">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-jenis="">Semua</button>
+            <button class="tab" data-jenis="masuk">Surat Masuk</button>
+            <button class="tab" data-jenis="keluar">Surat Keluar</button>
+          </div>
+          <div class="toolbar-actions">
+            <button id="export-btn" class="btn ghost">Ekspor CSV</button>
+            <button id="add-btn" class="btn primary">+ Tambah Surat</button>
+          </div>
+        </div>
+        <form id="filter-form" class="filters">
+          <input name="q" type="search" placeholder="Cari nomor, perihal, pengirim/tujuan, agenda…">
+          <select name="sifat">
+            <option value="">Semua sifat</option>
+            <option value="biasa">Biasa</option>
+            <option value="penting">Penting</option>
+            <option value="segera">Segera</option>
+            <option value="rahasia">Rahasia</option>
+          </select>
+          <label class="inline">Dari <input name="dari" type="date"></label>
+          <label class="inline">Sampai <input name="sampai" type="date"></label>
+          <button type="reset" class="btn ghost">Reset</button>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Agenda</th>
+                <th>Jenis</th>
+                <th>Nomor &amp; Tanggal</th>
+                <th>Pengirim / Tujuan</th>
+                <th>Perihal</th>
+                <th>Sifat</th>
+                <th class="right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="letters-body"></tbody>
+          </table>
+          <p id="empty" class="empty hidden">Belum ada surat. Klik <b>+ Tambah Surat</b> untuk mulai mengarsipkan.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Form tambah/ubah -->
+  <dialog id="letter-dialog">
+    <form id="letter-form" method="dialog" class="dialog-body">
+      <h2 id="dialog-title">Tambah Surat</h2>
+      <div class="grid">
+        <label>Jenis surat
+          <select name="jenis" required>
+            <option value="masuk">Surat Masuk</option>
+            <option value="keluar">Surat Keluar</option>
+          </select>
+        </label>
+        <label>Sifat
+          <select name="sifat">
+            <option value="biasa">Biasa</option>
+            <option value="penting">Penting</option>
+            <option value="segera">Segera</option>
+            <option value="rahasia">Rahasia</option>
+          </select>
+        </label>
+        <label>Nomor surat<input name="nomor" required maxlength="120" placeholder="mis. 005/UND/XII/2026"></label>
+        <label>Tanggal surat<input name="tanggal" type="date" required></label>
+        <label><span id="pihak-label">Pengirim</span><input name="pihak" required maxlength="200"></label>
+        <label id="diterima-wrap">Tanggal diterima<input name="tanggalDiterima" type="date"></label>
+        <label class="full">Perihal<input name="perihal" required maxlength="300"></label>
+        <label>Klasifikasi / kode arsip<input name="klasifikasi" maxlength="100" placeholder="mis. Undangan, 005"></label>
+        <label id="file-wrap">Berkas surat <small class="muted" id="max-size"></small>
+          <input name="berkas" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar">
+        </label>
+        <label class="full">Keterangan / disposisi<textarea name="keterangan" rows="3" maxlength="1000"></textarea></label>
+      </div>
+      <p id="form-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" id="save-btn" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Detail -->
+  <dialog id="detail-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head">
+        <h2 id="detail-title"></h2>
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+      </div>
+      <div class="detail">
+        <dl id="detail-meta"></dl>
+        <div id="detail-preview" class="preview"></div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="detail-delete" class="btn danger">Hapus</button>
+        <button type="button" id="detail-edit" class="btn ghost">Ubah</button>
+        <a id="detail-download" class="btn primary" href="#">Unduh berkas</a>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+'use strict';
+const crypto = require('crypto');
+
+const COOKIE = 'persuratan_sesi';
+const MAX_AGE_MS = 12 * 60 * 60 * 1000; // 12 jam
+
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function createAuth({ username, password, secret }) {
+  const sign = (payload) => crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+
+  function issue(user) {
+    const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + MAX_AGE_MS })).toString('base64url');
+    return `${payload}.${sign(payload)}`;
+  }
+
+  function verify(token) {
+    if (!token || typeof token !== 'string') return null;
+    const [payload, sig] = token.split('.');
+    if (!payload || !sig || !safeEqual(sig, sign(payload))) return null;
+    try {
+      const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
+      if (!data.exp || data.exp < Date.now()) return null;
+      return data.u;
+    } catch {
+      return null;
+    }
+  }
+
+  function readCookie(req) {
+    const header = req.headers.cookie || '';
+    for (const part of header.split(';')) {
+      const [k, ...v] = part.trim().split('=');
+      if (k === COOKIE) return decodeURIComponent(v.join('='));
+    }
+    return null;
+  }
+
+  function cookieFlags(req) {
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    return `Path=/; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
+  }
+
+  // Percobaan login dibatasi per IP untuk mencegah tebak password.
+  const attempts = new Map();
+  function tooMany(ip) {
+    const now = Date.now();
+    const rec = attempts.get(ip);
+    if (!rec || rec.reset < now) return false;
+    return rec.count >= 10;
+  }
+  function fail(ip) {
+    const now = Date.now();
+    const rec = attempts.get(ip);
+    if (!rec || rec.reset < now) attempts.set(ip, { count: 1, reset: now + 15 * 60 * 1000 });
+    else rec.count++;
+  }
+
+  return {
+    login(req, res) {
+      const ip = req.ip;
+      if (tooMany(ip)) return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' });
+      const { username: u, password: p } = req.body || {};
+      if (!safeEqual(u || '', username) || !safeEqual(p || '', password)) {
+        fail(ip);
+        return res.status(401).json({ error: 'Username atau password salah' });
+      }
+      attempts.delete(ip);
+      res.setHeader('Set-Cookie', `${COOKIE}=${issue(username)}; ${cookieFlags(req)}; Max-Age=${MAX_AGE_MS / 1000}`);
+      res.json({ user: username });
+    },
+    logout(req, res) {
+      res.setHeader('Set-Cookie', `${COOKIE}=; ${cookieFlags(req)}; Max-Age=0`);
+      res.json({ ok: true });
+    },
+    me(req, res) {
+      const user = verify(readCookie(req));
+      if (!user) return res.status(401).json({ error: 'Belum login' });
+      res.json({ user });
+    },
+    require(req, res, next) {
+      const user = verify(readCookie(req));
+      if (!user) return res.status(401).json({ error: 'Silakan login terlebih dahulu' });
+      req.user = user;
+      next();
+    },
+  };
+}
+
+module.exports = { createAuth };
