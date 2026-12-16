@@ -14,12 +14,16 @@ if (!app.requestSingleInstanceLock()) {
 // Data (pengaturan + cache) disimpan di folder profil pengguna, mis. %APPDATA%\Sistem Persuratan\data
 process.env.DATA_DIR = process.env.DATA_DIR || path.join(app.getPath('userData'), 'data');
 process.env.OPEN_BROWSER = '0';
+// Jenis pembaruan, ditampilkan di menu aplikasi.
+process.env.APP_UPDATE = !app.isPackaged ? '' : process.env.PORTABLE_EXECUTABLE_FILE ? 'portable' : 'otomatis';
 
 const { start } = require('../src/server');
+const { setupUpdater } = require('./updater');
 
 let win = null;
 let server = null;
 let quitting = false;
+let updater = null;
 
 function createWindow(url) {
   win = new BrowserWindow({
@@ -60,6 +64,8 @@ function buildMenu() {
       submenu: [
         { label: 'Muat ulang', accelerator: 'F5', click: () => win && win.webContents.reload() },
         { label: 'Buka folder data', click: () => shell.openPath(process.env.DATA_DIR) },
+        { label: 'Periksa pembaruan…', click: () => updater && updater.check(true) },
+        { label: `Tentang (versi ${app.getVersion()})`, click: () => dialog.showMessageBox(win, { title: 'Sistem Persuratan', message: `Sistem Persuratan versi ${app.getVersion()}`, detail: 'Arsip surat tersimpan di Telegram. Pembaruan diperiksa otomatis.' }) },
         { type: 'separator' },
         { label: 'Keluar', role: 'quit' },
       ],
@@ -96,6 +102,11 @@ app.whenReady().then(async () => {
     return;
   }
   createWindow(server.url);
+  updater = setupUpdater({
+    getWindow: () => win,
+    // Simpan indeks terakhir ke Telegram sebelum installer menutup aplikasi.
+    beforeInstall: async () => { quitting = true; await Promise.race([server.shutdown(), new Promise((r) => setTimeout(r, 10000))]); },
+  });
 });
 
 app.on('window-all-closed', () => app.quit());

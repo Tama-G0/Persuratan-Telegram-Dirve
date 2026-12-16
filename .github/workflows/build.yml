@@ -60,12 +60,17 @@ jobs:
           path: |
             release/SistemPersuratan-Setup-*.exe
             release/SistemPersuratan-Portable-*.exe
+            release/latest.yml
             dist/SistemPersuratan.exe
       - name: Lampirkan ke GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Sistem Persuratan ${{ github.ref_name }}
+          make_latest: true
           files: |
+            release/latest.yml
+            release/SistemPersuratan-Setup-*.exe.blockmap
             release/SistemPersuratan-Setup-*.exe
             release/SistemPersuratan-Portable-*.exe
             dist/SistemPersuratan.exe

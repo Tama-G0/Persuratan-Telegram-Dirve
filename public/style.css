@@ -188,6 +188,7 @@ table.mini input { padding: 4px 6px; }
 .side-app { font-size: 12px; color: var(--muted); }
 .side-nav { padding: 8px 10px 20px; display: flex; flex-direction: column; gap: 6px; }
 .side-group { display: flex; flex-direction: column; gap: 2px; }
+.side-versi { margin: 12px 14px 4px; font-size: 12px; color: #94a3b8; }
 .side-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 10px 10px 4px; font-weight: 600; }
 .side-item { text-align: left; font: inherit; border: 0; background: none; padding: 9px 12px; border-radius: 8px; cursor: pointer; color: var(--text); }
 .side-item:hover { background: #f2f5fa; }

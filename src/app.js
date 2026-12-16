@@ -34,6 +34,7 @@ const { DriveBackup, appsScript, allFiles } = require('./backup');
 const { ZipWriter } = require('./zip');
 const { createNotifier } = require('./notify');
 const { TelegramClient } = require('./telegram');
+const APP_VERSION = require('../package.json').version;
 const DRIVE_KEYS = ['driveAktif', 'driveUrl', 'driveTokenBaru'];
 const LOGO_BAWAAN = path.join(__dirname, '..', 'public', 'logo.png');
 
@@ -114,7 +115,7 @@ function createApp({ store, config, backupFetch }) {
   const api = express.Router();
   api.post('/login', auth.login);
   api.post('/logout', auth.logout);
-  api.get('/config', (req, res) => res.json({ maxFileMb: config.maxFileMb, namaInstansi: store.settings.namaInstansi || '' }));
+  api.get('/config', (req, res) => res.json({ maxFileMb: config.maxFileMb, namaInstansi: store.settings.namaInstansi || '', versi: APP_VERSION, pembaruan: process.env.APP_UPDATE || '' }));
   // Logo instansi (bisa diganti di Pengaturan); dipakai juga di halaman login.
   api.get('/logo', (req, res) => {
     const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/.exec(store.settings.logo || '');

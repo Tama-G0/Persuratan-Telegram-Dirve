@@ -1,6 +1,6 @@
 {
   "name": "persuratan-telegram-drive",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "description": "Sistem persuratan (surat masuk & keluar) yang menyimpan berkas dan datanya di Telegram",
   "main": "electron/main.js",
   "type": "commonjs",
@@ -19,6 +19,7 @@
   "license": "MIT",
   "dependencies": {
     "dotenv": "^16.4.5",
+    "electron-updater": "^6.8.11",
     "express": "^5.1.0",
     "multer": "^2.0.2"
   },
@@ -39,6 +40,14 @@
       "public/**",
       "build/icon.png",
       "package.json"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Tama-G0",
+        "repo": "Persuratan-Telegram-Dirve",
+        "releaseType": "release"
+      }
     ],
     "directories": {
       "output": "release",

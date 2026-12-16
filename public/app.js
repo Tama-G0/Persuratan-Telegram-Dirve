@@ -46,6 +46,7 @@
     try {
       const c = await (await fetch('/api/config')).json();
       setInstansi($('#login-instansi'), c.namaInstansi);
+      if (c.versi) $('#side-versi').textContent = `Versi ${c.versi}${c.pembaruan === 'otomatis' ? ' · pembaruan otomatis' : c.pembaruan === 'portable' ? ' · portable' : ''}`;
       $('#login-instansi').classList.toggle('hidden', !c.namaInstansi);
     } catch { /* abaikan */ }
   }
@@ -68,6 +69,7 @@
   }
   async function showApp(user) {
     state.me = user;
+    loadLoginInfo();
     try { state.petugasCuti = !!(await api('/me')).petugasCuti; } catch { state.petugasCuti = false; }
     $('#login-view').classList.add('hidden');
     $('#app-view').classList.remove('hidden');

@@ -84,6 +84,11 @@ Catatan:
 - Pengaturan dan cache disimpan di `%APPDATA%\Sistem Persuratan\data` (menu **Aplikasi → Buka folder data**). File `pengaturan.json` berisi token bot, jadi jangan dibagikan. Untuk mengulang pengaturan, hapus file itu.
 - Windows SmartScreen mungkin memperingatkan karena aplikasi belum ditandatangani. Klik **More info → Run anyway**.
 
+### Pembaruan otomatis (v2.0)
+Mulai versi 2.0, aplikasi versi installer (`SistemPersuratan-Setup-x.y.z.exe`) memeriksa GitHub Releases saat dibuka dan setiap 6 jam. Versi baru diunduh di latar belakang, lalu muncul tawaran **Mulai ulang & pasang** (bila memilih *Nanti*, pembaruan dipasang saat aplikasi ditutup). Karena dipasang dari dalam aplikasi, peringatan Windows SmartScreen tidak muncul lagi. Pemeriksaan manual: menu **Aplikasi → Periksa pembaruan…**. Versi portable hanya memberi tahu dan membuka halaman unduhan.
+
+Untuk menerbitkan versi baru: naikkan `version` di `package.json`, lalu buat tag `vX.Y.Z` dan push. Workflow akan membangun dan melampirkan `latest.yml`, installer, dan `.blockmap` ke Release.
+
 ### Sinkron antar-perangkat
 
 - Setiap perubahan langsung dikirim ke Telegram. Aplikasi lain memeriksa perubahan setiap 15–30 detik dan daftar surat diperbarui otomatis.
