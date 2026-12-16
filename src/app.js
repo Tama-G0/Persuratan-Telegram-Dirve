@@ -33,6 +33,7 @@ const CAN = {
 const { DriveBackup, appsScript, allFiles } = require('./backup');
 const { ZipWriter } = require('./zip');
 const { createNotifier } = require('./notify');
+const { TelegramClient } = require('./telegram');
 const DRIVE_KEYS = ['driveAktif', 'driveUrl', 'driveTokenBaru'];
 const LOGO_BAWAAN = path.join(__dirname, '..', 'public', 'logo.png');
 
@@ -130,6 +131,11 @@ function createApp({ store, config, backupFetch }) {
     const kode = await store.createLinkCode(req.user.username);
     const bot = config.botUsername || '';
     res.json({ kode, bot, link: bot ? `https://t.me/${bot}?start=hub_${kode}` : '', perintah: `/hubungkan ${kode}` });
+  });
+  // Mengganti ID Telegram sendiri secara manual (mis. pindah HP/akun Telegram).
+  api.put('/me/telegram', async (req, res) => {
+    const u = await store.updateUser(req.user.username, { telegramId: (req.body || {}).telegramId ?? '' }, req.user);
+    res.json({ user: u });
   });
   api.delete('/me/telegram', async (req, res) => { await store.unlinkTelegram(req.user.username); res.json({ ok: true }); });
   api.post('/me/telegram/tes', async (req, res) => {
@@ -371,14 +377,67 @@ function createApp({ store, config, backupFetch }) {
   });
   api.post('/users', allow('kelola'), async (req, res) => res.status(201).json(await store.addUser(req.body || {}, req.user)));
   api.put('/users/:username', allow('kelola'), async (req, res) => {
-    const { nama, role, password, unit, kepegawaian } = req.body || {};
-    res.json(await store.updateUser(req.params.username, { nama, role, password, unit, kepegawaian }, req.user));
+    const { nama, role, password, unit, kepegawaian, telegramId } = req.body || {};
+    res.json(await store.updateUser(req.params.username, { nama, role, password, unit, kepegawaian, telegramId }, req.user));
   });
   api.delete('/users/:username', allow('kelola'), async (req, res) => {
     if (req.params.username.toLowerCase() === req.user.username.toLowerCase()) return res.status(400).json({ error: 'Tidak bisa menghapus akun sendiri' });
     await store.removeUser(req.params.username, req.user);
     res.json({ ok: true });
   });
+
+  // ---------- koneksi Telegram (Super Admin): ganti bot / channel penyimpanan ----------
+  const koneksi = { status: null }; // progres pemindahan arsip
+  const superOnly = (req, res, next) => (req.user.role === 'superadmin' ? next() : res.status(403).json({ error: 'Hanya Super Admin yang bisa mengganti koneksi Telegram' }));
+  const koneksiTarget = (req) => {
+    const b = req.body || {};
+    const botToken = String(b.botToken || '').trim() || config.botToken || (store.tg && store.tg.token) || '';
+    const chatId = String(b.chatId || '').trim();
+    if (!chatId) throw Object.assign(new Error('Isi ID channel baru'), { status: 400 });
+    if (chatId === String(store.chatId) && botToken === (store.tg && store.tg.token)) throw Object.assign(new Error('Bot dan channel itu sedang dipakai'), { status: 400 });
+    return { botToken, chatId, ganti: botToken !== (store.tg && store.tg.token) };
+  };
+  const cekTelegram = (t) => require('./setup').checkTelegram({ ...t, apiBase: config.apiBase || 'https://api.telegram.org' });
+  api.get('/koneksi', superOnly, async (req, res) => {
+    const chat = await store.tg.getChat(store.chatId).catch(() => null);
+    res.json({
+      bot: config.botUsername || '', chatId: String(store.chatId), chat: chat ? chat.title || String(chat.id) : '',
+      bisa: typeof config.reconnect === 'function', terkunci: !!config.envLocked, status: koneksi.status, dipindah: store.movedInfo(),
+    });
+  });
+  api.post('/koneksi/cek', superOnly, async (req, res) => {
+    const t = koneksiTarget(req);
+    const info = await cekTelegram(t);
+    res.json({ ...info, gantiBot: t.ganti, berkas: allFiles(store).length });
+  });
+  api.post('/koneksi', superOnly, async (req, res) => {
+    if (typeof config.reconnect !== 'function') return res.status(400).json({ error: 'Koneksi tidak bisa diganti dari aplikasi pada mode ini' });
+    if (config.envLocked) return res.status(400).json({ error: 'Token/channel diatur lewat .env (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID). Ubah di file .env lalu jalankan ulang.' });
+    if (koneksi.status && koneksi.status.jalan) return res.status(409).json({ error: 'Pemindahan arsip sedang berjalan' });
+    const t = koneksiTarget(req);
+    const mode = (req.body || {}).mode === 'pakai' ? 'pakai' : 'pindah';
+    const info = await cekTelegram(t);
+    const ada = !!(info.existing && (info.existing.letters || info.existing.account));
+    if (mode === 'pakai' && !ada) return res.status(400).json({ error: 'Channel itu belum berisi arsip. Pilih "Pindahkan arsip ke channel baru".' });
+    if (mode === 'pindah' && ada) return res.status(400).json({ error: 'Channel itu sudah berisi arsip lain. Pilih "Pakai arsip yang ada di channel itu", atau gunakan channel kosong.' });
+    store._log(req.user.username, mode === 'pakai' ? 'koneksi telegram diganti' : 'pemindahan arsip dimulai', `${info.chat}${t.ganti ? ` (bot @${info.bot})` : ''}`);
+    if (mode === 'pakai') {
+      koneksi.status = { mode, jalan: false, selesai: true, chat: info.chat, at: new Date().toISOString() };
+      res.json({ ok: true, mode, ...info });
+      setImmediate(() => config.reconnect({ botToken: t.botToken, chatId: t.chatId, clearCache: true }).catch((e) => console.error(`[koneksi] ${e.message}`)));
+      return;
+    }
+    koneksi.status = { mode, jalan: true, n: 0, total: allFiles(store).length, chat: info.chat, mulai: new Date().toISOString() };
+    res.status(202).json({ ok: true, mode, ...info });
+    const tg2 = t.ganti ? new TelegramClient({ token: t.botToken, apiBase: config.apiBase || 'https://api.telegram.org' }) : store.tg;
+    store.migrateTo(tg2, t.chatId, { judul: info.chat, onProgress: (n, total) => Object.assign(koneksi.status, { n, total }) })
+      .then(async (hasil) => {
+        Object.assign(koneksi.status, { jalan: false, selesai: true, hasil });
+        await config.reconnect({ botToken: t.botToken, chatId: t.chatId, clearCache: false });
+      })
+      .catch((e) => Object.assign(koneksi.status, { jalan: false, selesai: false, error: e.message }));
+  });
+  api.get('/koneksi/status', superOnly, (req, res) => res.json({ status: koneksi.status }));
 
   // Pengaturan instansi
   // Token cadangan hanya untuk Super Admin.

@@ -203,7 +203,9 @@
     $('#nav-setuju-n').textContent = s.menungguPersetujuan || '';
     $('#nav-setuju-n').classList.toggle('hidden', !s.menungguPersetujuan);
     const el = $('#sync-status');
-    if (s.lastSync && s.lastSync.ok === false) {
+    if (s.dipindah) {
+      el.textContent = '⚠ Arsip sudah dipindah ke channel baru'; el.title = `Ke: ${s.dipindah.ke}. Super Admin perlu memilih channel baru di menu Koneksi Telegram.`; el.className = 'sync warn';
+    } else if (s.lastSync && s.lastSync.ok === false) {
       el.textContent = '⚠ Sinkron Telegram tertunda'; el.title = s.lastSync.error || ''; el.className = 'sync warn';
     } else if (s.pendingSync) {
       el.textContent = '⟳ Menyinkronkan…'; el.title = ''; el.className = 'sync';
@@ -684,6 +686,7 @@
         <td><select data-f="role" ${locked(u) ? 'disabled' : ''}>${roleOptions(u.role)}</select></td>
         <td><input data-f="unit" value="${esc(u.unit || '')}" placeholder="-" list="unit-list" maxlength="60" ${locked(u) ? 'disabled' : ''}></td>
         <td class="c"><input type="checkbox" data-f="kepegawaian" ${u.kepegawaian ? 'checked' : ''} ${locked(u) ? 'disabled' : ''} title="Petugas kepegawaian"></td>
+        <td><input data-f="telegramId" value="${esc(u.telegramId || '')}" placeholder="-" inputmode="numeric" maxlength="15" size="11" title="${esc(u.telegram ? `Terhubung: ${u.telegram}` : 'ID chat Telegram untuk notifikasi; kosongkan untuk memutus')}" ${locked(u) ? 'disabled' : ''}></td>
         <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'kosongkan bila tetap'}" autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
         <td class="right">${locked(u) ? '<span class="muted">🔒 hanya Super Admin</span>' : `<button class="btn ghost small" data-save>Simpan</button>
           ${isMe(u) ? '' : '<button class="btn danger small" data-remove>Hapus</button>'}`}</td>
@@ -867,14 +870,84 @@
   });
 
   // ---------- ganti password ----------
+  // ---------- koneksi Telegram (Super Admin) ----------
+  const kform = $('#koneksi-form');
+  function koneksiProgres(st) {
+    $('#koneksi-progres').classList.remove('hidden');
+    const pct = st.total ? Math.round((st.n / st.total) * 100) : (st.selesai ? 100 : 0);
+    $('#koneksi-bar').style.width = `${pct}%`;
+    $('#koneksi-teks').textContent = st.error ? `Gagal: ${st.error}`
+      : st.jalan ? `Memindahkan berkas ${st.n} dari ${st.total} ke "${st.chat}"… Jangan tutup aplikasi.`
+      : st.selesai ? `Selesai: ${st.hasil ? `${st.hasil.dipindah} dari ${st.hasil.berkas} berkas dipindah${st.hasil.gagal.length ? `, ${st.hasil.gagal.length} gagal (${st.hasil.gagal.slice(0, 3).map((g) => g.name).join(', ')})` : ''}. ` : ''}Menghubungkan ulang…` : '';
+  }
+  async function tungguSiap() {
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try { const r = await fetch('/api/stats'); if (r.status === 200 || r.status === 401) { const s = r.status === 200 ? await r.json() : {}; if (!s.dipindah) { location.reload(); return; } } } catch { /* tunggu */ }
+    }
+    $('#koneksi-error').textContent = 'Aplikasi belum terhubung kembali. Tutup lalu buka ulang aplikasi.';
+  }
+  $('#koneksi-btn').addEventListener('click', async () => {
+    kform.reset();
+    $('#koneksi-error').textContent = '';
+    ['#koneksi-cek', '#koneksi-mode', '#koneksi-progres'].forEach((s) => $(s).classList.add('hidden'));
+    $('#koneksi-apply').disabled = true;
+    try {
+      const k = await api('/koneksi');
+      $('#koneksi-now').innerHTML = `Sekarang: bot <b>@${esc(k.bot)}</b>, channel <b>${esc(k.chat || '-')}</b> <span class="muted">(${esc(k.chatId)})</span>
+        ${k.dipindah ? `<div class="error">⚠ Arsip channel ini sudah dipindah ke "${esc(k.dipindah.ke)}". Isi ID channel baru dan pilih "Pakai arsip yang sudah ada".</div>` : ''}
+        ${k.terkunci ? '<div class="error">Token/channel diatur lewat file .env, ubah di sana.</div>' : ''}`;
+      if (k.status && k.status.jalan) koneksiProgres(k.status);
+    } catch (e) { $('#koneksi-error').textContent = e.message; }
+    $('#koneksi-dialog').showModal();
+  });
+  kform.addEventListener('input', (e) => { if (e.target.name !== 'mode') { $('#koneksi-apply').disabled = true; $('#koneksi-cek').classList.add('hidden'); $('#koneksi-mode').classList.add('hidden'); } });
+  $('#koneksi-cek-btn').addEventListener('click', async () => {
+    $('#koneksi-error').textContent = '';
+    try {
+      const r = await api('/koneksi/cek', json('POST', { botToken: kform.botToken.value, chatId: kform.chatId.value }));
+      const ada = !!(r.existing && (r.existing.letters || r.existing.account));
+      $('#koneksi-cek').innerHTML = `<div class="alur-box" style="background:#ecfdf5;border:1px solid #86efac">✓ Bot <b>@${esc(r.bot)}</b> sudah admin di <b>${esc(r.chat)}</b>.<br>
+        ${ada ? `Channel ini sudah berisi arsip: ${esc(r.existing.letters)} surat, ${esc(r.existing.account || '-')}.` : `Channel ini kosong. ${r.berkas} berkas akan dipindahkan (perkiraan ${Math.max(1, Math.ceil(r.berkas / 20))} menit karena batas kecepatan Telegram).`}</div>`;
+      $('#koneksi-cek').classList.remove('hidden');
+      $('#koneksi-mode').classList.remove('hidden');
+      kform.mode.value = ada ? 'pakai' : 'pindah';
+      $('#koneksi-apply').disabled = false;
+    } catch (e) { $('#koneksi-error').textContent = e.message; }
+  });
+  kform.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mode = kform.mode.value;
+    if (!confirm(mode === 'pindah' ? 'Pindahkan seluruh arsip ke channel baru? Selama proses, surat tidak bisa ditambah atau diubah.' : 'Beralih ke arsip di channel itu? Aplikasi akan memuat ulang.')) return;
+    $('#koneksi-error').textContent = '';
+    $('#koneksi-apply').disabled = true;
+    try {
+      await api('/koneksi', json('POST', { botToken: kform.botToken.value, chatId: kform.chatId.value, mode }));
+      kform.botToken.value = '';
+      if (mode === 'pakai') { koneksiProgres({ selesai: true }); return tungguSiap(); }
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1500));
+        let st;
+        try { st = (await api('/koneksi/status')).status; } catch { st = null; }
+        if (!st) break; // layanan sedang dimulai ulang
+        koneksiProgres(st);
+        if (st.error) { $('#koneksi-apply').disabled = false; return; }
+        if (st.selesai) break;
+      }
+      koneksiProgres({ selesai: true });
+      tungguSiap();
+    } catch (err) { $('#koneksi-error').textContent = err.message; $('#koneksi-apply').disabled = false; }
+  });
+
   // ---------- notifikasi Telegram pribadi ----------
   async function renderTg() {
     const { user } = await api('/me');
     const linked = !!user.telegram;
-    $('#tg-status').innerHTML = linked ? `<p>✅ Terhubung ke akun Telegram <b>${esc(user.telegram)}</b>.</p>` : '<p>Belum terhubung.</p>';
+    $('#tg-status').innerHTML = linked ? `<p>✅ Terhubung ke akun Telegram <b>${esc(user.telegram)}</b> (ID ${esc(user.telegramId)}).</p>` : '<p>Belum terhubung.</p>';
+    $('#tg-id').value = user.telegramId || '';
     $('#tg-unlink').classList.toggle('hidden', !linked);
     $('#tg-test').classList.toggle('hidden', !linked);
-    $('#tg-link').textContent = linked ? 'Hubungkan ulang' : 'Hubungkan';
+    $('#tg-link').textContent = linked ? 'Ganti akun Telegram' : 'Hubungkan';
     return linked;
   }
   $('#tg-btn').addEventListener('click', async () => {
@@ -896,6 +969,10 @@
         try { if (await renderTg()) { clearInterval(state.tgTimer); $('#tg-kode').classList.add('hidden'); toast('Telegram terhubung'); } } catch { /* abaikan */ }
       }, 5000);
     } catch (e) { $('#tg-error').textContent = e.message; }
+  });
+  $('#tg-id-save').addEventListener('click', async () => {
+    $('#tg-error').textContent = '';
+    try { await api('/me/telegram', json('PUT', { telegramId: $('#tg-id').value.trim() })); await renderTg(); toast('ID Telegram disimpan'); } catch (e) { $('#tg-error').textContent = e.message; }
   });
   $('#tg-test').addEventListener('click', async () => {
     $('#tg-error').textContent = '';

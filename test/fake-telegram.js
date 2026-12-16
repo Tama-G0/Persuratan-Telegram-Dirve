@@ -6,7 +6,7 @@ const multer = require('multer');
 function startFakeTelegram(token = 'TEST:TOKEN') {
   const app = express();
   const upload = multer({ storage: multer.memoryStorage() });
-  const state = { messages: new Map(), files: new Map(), pinned: null, nextId: 1, calls: [], sent: [], outsiders: new Set([999]) };
+  const state = { messages: new Map(), files: new Map(), pinned: null, nextId: 1, calls: [], sent: [], outsiders: new Set([999]), pinnedByChat: new Map(), separateChats: false };
 
   const ok = (res, result) => res.json({ ok: true, result });
   const fail = (res, description) => res.status(400).json({ ok: false, error_code: 400, description });
@@ -35,8 +35,12 @@ function startFakeTelegram(token = 'TEST:TOKEN') {
         return setTimeout(() => ok(res, []), 1000);
       }
       case 'getChat': {
-        const pinned = state.pinned && state.messages.get(state.pinned);
-        return ok(res, { id: -100, type: 'channel', title: 'Arsip', ...(pinned ? { pinned_message: pinned } : {}) });
+        // Sematan disimpan per channel; channel selain -100 ikut sematan -100 bila belum punya sendiri
+        // (perilaku lama yang dipakai tes lain).
+        const own = state.pinnedByChat.get(String(p.chat_id));
+        const pinId = own !== undefined ? own : String(p.chat_id) === '-100' || !state.separateChats ? state.pinned : null;
+        const pinned = pinId && state.messages.get(pinId);
+        return ok(res, { id: Number(p.chat_id) || -100, type: 'channel', title: String(p.chat_id) === '-100' ? 'Arsip' : `Arsip ${p.chat_id}`, ...(pinned ? { pinned_message: pinned } : {}) });
       }
       case 'sendDocument': {
         const id = state.nextId++;
@@ -61,6 +65,7 @@ function startFakeTelegram(token = 'TEST:TOKEN') {
         return ok(res, true);
       case 'pinChatMessage':
         state.pinned = Number(p.message_id);
+        state.pinnedByChat.set(String(p.chat_id), Number(p.message_id));
         return ok(res, true);
       case 'getFile': {
         const f = state.files.get(p.file_id);

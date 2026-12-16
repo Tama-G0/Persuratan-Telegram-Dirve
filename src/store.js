@@ -324,7 +324,10 @@ class LetterStore {
   /** Menjalankan perubahan secara berurutan, setelah mengambil data terbaru dari Telegram. */
   mutate(fn) {
     const run = this._mutateChain.then(async () => {
+      if (this._pindah) throw httpError(503, 'Arsip sedang dipindahkan ke channel baru. Tunggu sampai selesai.');
       await this.refresh({ force: true }).catch((e) => this.log.warn(`[store] Gagal mengambil data terbaru: ${e.message}`));
+      const moved = this.movedInfo();
+      if (moved) throw httpError(409, `Arsip sudah dipindahkan ke channel baru (${moved.ke}). Minta Super Admin membuka Pengaturan > Koneksi Telegram di komputer ini dan memilih channel baru.`);
       const result = await fn(); // bila fn melempar error, tidak ada yang disimpan
       this.updatedAt = new Date().toISOString();
       this._dirty = true;
@@ -405,7 +408,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', profil: u.profil || null } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', telegramId: u.telegramId ? String(u.telegramId) : '', profil: u.profil || null } : null;
   }
 
   checkLogin(username, password) {
@@ -517,7 +520,7 @@ class LetterStore {
     });
   }
 
-  updateUser(username, { nama, role, password, unit, kepegawaian }, actor = null) {
+  updateUser(username, { nama, role, password, unit, kepegawaian, telegramId }, actor = null) {
     return this.mutate(() => {
       const u = this.getUser(username);
       if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
@@ -538,6 +541,20 @@ class LetterStore {
         if (unit !== undefined && str(unit, 60) !== (u.unit || '')) { u.unit = str(unit, 60); changes.push(`unit ${u.unit || '-'}`); }
         const kp = !!kepegawaian && kepegawaian !== 'false';
         if (kepegawaian !== undefined && kp !== !!u.kepegawaian) { u.kepegawaian = kp; changes.push(kp ? 'jadi petugas kepegawaian' : 'bukan petugas kepegawaian'); }
+      }
+      if (telegramId !== undefined) {
+        // ID chat Telegram pribadi (angka) untuk notifikasi; kosong = diputus.
+        const id = String(telegramId ?? '').trim();
+        if (id && !/^\d{5,15}$/.test(id)) throw httpError(400, 'ID Telegram harus berupa angka (5–15 digit). Cek ID Anda lewat bot @userinfobot.');
+        if (id !== (u.telegramId ? String(u.telegramId) : '')) {
+          if (id) {
+            for (const x of this.activeUsers()) if (x !== u && String(x.telegramId || '') === id) { delete x.telegramId; delete x.telegramNama; x.updatedAt = now(); }
+            u.telegramId = Number(id);
+            u.telegramNama = `ID ${id}`;
+          } else { delete u.telegramId; delete u.telegramNama; }
+          delete u.telegramKode;
+          changes.push(id ? `ID Telegram ${id}` : 'Telegram diputus');
+        }
       }
       if (password !== undefined && password !== '') {
         if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
@@ -725,11 +742,14 @@ class LetterStore {
     }
     s.lastSync = this.lastSync;
     s.pendingSync = this._dirty;
+    s.dipindah = this.movedInfo();
     s.version = this.updatedAt;
     return s;
   }
 
   async _upload(letter, file, user, captionText = null) {
+    if (this._pindah) throw httpError(503, 'Arsip sedang dipindahkan ke channel baru. Tunggu sampai selesai.');
+    if (this.movedInfo()) throw httpError(409, `Arsip sudah dipindahkan ke channel baru (${this.movedInfo().ke}). Minta Super Admin membuka menu Koneksi Telegram di komputer ini.`);
     const msg = await this.tg.sendDocument(this.chatId, {
       buffer: file.buffer,
       filename: file.originalname,
@@ -1104,6 +1124,7 @@ function captionIsi(l) {
 
 installCuti(LetterStore);
 installAlur(LetterStore);
+require('./koneksi').installKoneksi(LetterStore);
 
 module.exports = {
   LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,

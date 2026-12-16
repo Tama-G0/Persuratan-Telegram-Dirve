@@ -317,6 +317,13 @@ tr.is-batal td .no { text-decoration: line-through; }
 .alur-box textarea, .alur-box input { width: 100%; margin-top: 6px; }
 .alur-box .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .tg-kode { background: #f0f7ff; border: 1px dashed #93c5fd; border-radius: 12px; padding: 12px; margin: 10px 0; }
+.progress { height: 10px; border-radius: 99px; background: #e5e7eb; overflow: hidden; margin-top: 8px; }
+.progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a7ae2, #22c55e); transition: width .3s; }
+#koneksi-mode .check { align-items: flex-start; margin: 6px 0; }
+.tg-manual { margin: 10px 0; }
+.tg-manual summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+.tg-manual .row { display: flex; gap: 8px; margin-top: 6px; }
+.tg-manual input { flex: 1; }
 .tg-kode code { font-size: 18px; font-weight: 700; letter-spacing: 1px; }
 .eksp .terima { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .eksp .terima input { flex: 1; min-width: 120px; }

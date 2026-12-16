@@ -187,3 +187,20 @@ test('pengingat harian tidak memuat isi surat rahasia', () => {
   assert.doesNotMatch(text, /Pemeriksaan disiplin|R\/77/);
   assert.match(text, /Undangan rapat/);
 });
+
+test('ganti ID Telegram: sendiri lewat menu, atau oleh Admin di menu Pengguna', async () => {
+  let r = await req('/api/me/telegram', json('PUT', { telegramId: 'abc' }), 'asp');
+  assert.strictEqual(r.status, 400);
+  r = await req('/api/me/telegram', json('PUT', { telegramId: '7007007' }), 'asp');
+  assert.strictEqual((await r.json()).user.telegramId, '7007007');
+  assert.strictEqual((await req('/api/me/telegram/tes', { method: 'POST' }, 'asp')).status, 200);
+  assert.strictEqual(String(tg.state.sent.at(-1).chat_id), '7007007');
+  // Admin memindahkan ID yang sama ke akun lain: akun lama otomatis terlepas.
+  r = await req('/api/users/kepala', json('PUT', { telegramId: '7007007' }), 'admin');
+  assert.strictEqual((await r.json()).telegramId, '7007007');
+  assert.strictEqual((await (await req('/api/me', {}, 'asp')).json()).user.telegramId, '');
+  // Staf tidak bisa mengubah akun orang lain.
+  assert.strictEqual((await req('/api/users/kepala', json('PUT', { telegramId: '1234567' }), 'asp')).status, 403);
+  r = await req('/api/users/kepala', json('PUT', { telegramId: '' }), 'admin');
+  assert.strictEqual((await r.json()).telegram, '');
+});

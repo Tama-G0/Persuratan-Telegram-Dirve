@@ -41,6 +41,7 @@ function clearPending(config) {
 }
 
 async function startMain(config) {
+  const stops = [];
   const telegram = new TelegramClient({ token: config.botToken, apiBase: config.apiBase });
   const me = await telegram.getMe();
   console.log(`Terhubung sebagai bot @${me.username}`);
@@ -57,14 +58,20 @@ async function startMain(config) {
   // Ambil perubahan dari perangkat lain secara berkala.
   const timer = setInterval(() => store.refresh({ force: true }).catch(() => {}), 30000);
   timer.unref();
-  startReminders({ store, telegram, chatId: config.chatId });
+  stops.push(() => clearInterval(timer));
+  const rem = startReminders({ store, telegram, chatId: config.chatId });
+  if (rem && rem.stop) stops.push(rem.stop);
   if (config.botEnabled) {
-    createBot({ store, telegram, chatId: config.chatId }).start();
+    const bot = createBot({ store, telegram, chatId: config.chatId });
+    bot.start();
+    stops.push(() => bot.stop());
     console.log(`Bot pencarian aktif: buka @${me.username} di Telegram dan kirim /cari`);
   }
   const app = createApp({ store, config: { ...config, botUsername: me.username } });
-  app.locals.backup.start();
-  return { app, store };
+  const bk = app.locals.backup.start();
+  if (bk && bk.stop) stops.push(bk.stop);
+  const stop = async () => { for (const s of stops) { try { s(); } catch { /* abaikan */ } } await store.flush(); };
+  return { app, store, stop };
 }
 
 /**
@@ -75,6 +82,29 @@ async function start(overrides = {}) {
   let config = { ...loadConfig(), ...overrides };
   let handler = (req, res) => { res.statusCode = 503; res.end('Sedang memulai...'); };
   let store = null;
+  let current = null;
+  // Token/channel dari variabel lingkungan tidak bisa diganti dari aplikasi.
+  const envLocked = !!(process.env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_CHAT_ID || overrides.botToken || overrides.chatId);
+
+  /** Mengganti bot/channel penyimpanan lalu memulai ulang layanan tanpa menutup aplikasi. */
+  const reconnect = async ({ botToken, chatId, clearCache }) => {
+    const s = readSettings(config.dataDir);
+    writeSettings(config.dataDir, { ...s, botToken, chatId });
+    handler = (req, res) => { res.statusCode = 503; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ error: 'Sedang menghubungkan ulang ke Telegram…' })); };
+    if (current) await current.stop().catch(() => {});
+    if (clearCache) {
+      try { require('fs').rmSync(require('path').join(config.dataDir, require('./store').INDEX_FILENAME), { force: true }); } catch { /* abaikan */ }
+    }
+    config = { ...loadConfig(), ...overrides };
+    try {
+      await launch();
+    } catch (err) {
+      console.error(`Gagal terhubung ke channel baru: ${err.message}`);
+      writeSettings(config.dataDir, s); // kembali ke pengaturan lama
+      config = { ...loadConfig(), ...overrides };
+      await launch().catch(() => {});
+    }
+  };
 
   const server = http.createServer((req, res) => handler(req, res));
   await new Promise((resolve, reject) => {
@@ -85,7 +115,8 @@ async function start(overrides = {}) {
   const url = `http://localhost:${port}`;
 
   const launch = async () => {
-    const r = await startMain(config);
+    const r = await startMain({ ...config, reconnect, envLocked });
+    current = r;
     store = r.store;
     handler = r.app;
     console.log(`Aplikasi persuratan siap di ${url}`);

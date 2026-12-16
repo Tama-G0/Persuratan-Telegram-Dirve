@@ -82,6 +82,7 @@
           <button id="settings-btn" class="side-item" data-perm="kelola">⚙ Pengaturan</button>
           <button id="backup-btn" class="side-item" data-perm="kelola">💾 Cadangan &amp; Ekspor Arsip</button>
           <button id="activity-btn" class="side-item" data-perm="awasi">🛡 Log Aktivitas</button>
+          <button id="koneksi-btn" class="side-item" data-perm="awasi">📡 Koneksi Telegram</button>
         </div>
         <div class="side-group">
           <div class="side-label">Akun</div>
@@ -332,7 +333,7 @@
       <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
       <p class="muted small-note"><b>Super Admin</b>: semua surat, log, cadangan. <b>Admin</b>: semua surat umum, pengguna, pengaturan, hapus surat. <b>Admin Umum / Staf</b>: melihat surat umum, mencatat, dan hanya mengubah surat yang ia catat. <b>Admin Prodi</b>: hanya surat unitnya (isi kolom Unit, mis. ASP/TI), surat yang ia catat, dan yang didisposisikan kepadanya. <b>Admin Kerjasama</b>: hanya ruang Kerjasama. <b>Pimpinan</b>: melihat, mengubah status, disposisi, memutuskan cuti. <b>Pegawai</b>: hanya cuti. Surat <b>Rahasia</b> hanya untuk Pimpinan, Admin, pencatat, dan penerima disposisi. Centang <b>Kepegawaian</b> untuk petugas yang mengelola semua cuti.</p>
       <table>
-        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Kepegawaian</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
+        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Kepegawaian</th><th>ID Telegram</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
         <tbody id="users-body"></tbody>
       </table>
       <h3>Tambah pengguna</h3>
@@ -473,6 +474,31 @@
     </form>
   </dialog>
 
+  <!-- Koneksi Telegram (Super Admin) -->
+  <dialog id="koneksi-dialog">
+    <form id="koneksi-form" class="dialog-body">
+      <h2>📡 Koneksi Telegram</h2>
+      <div id="koneksi-now" class="alur-box" style="background:#f0f7ff;border:1px solid #bfdbfe"></div>
+      <p class="muted small-note">Ganti bot dan/atau channel penyimpanan arsip. Token bot tidak pernah ditampilkan. Sebelum mengganti: buat channel privat baru, tambahkan bot sebagai <b>admin</b> (izin kirim, edit, hapus pesan), lalu salin ID channel (diawali <code>-100</code>, terlihat di alamat web.telegram.org atau lewat bot @userinfobot dengan meneruskan pesan dari channel).</p>
+      <div class="grid">
+        <label class="full">Token bot baru (kosongkan bila bot tetap sama)<input name="botToken" type="password" autocomplete="off" placeholder="123456:ABC…"></label>
+        <label class="full">ID channel baru<input name="chatId" required placeholder="-1001234567890" maxlength="30"></label>
+      </div>
+      <div id="koneksi-cek" class="hidden"></div>
+      <div id="koneksi-mode" class="hidden">
+        <label class="check"><input type="radio" name="mode" value="pindah" checked> <span><b>Pindahkan arsip ke channel baru</b>: semua berkas diunggah ulang ke channel baru (channel harus kosong). Channel lama tidak dihapus dan tetap jadi cadangan.</span></label>
+        <label class="check"><input type="radio" name="mode" value="pakai"> <span><b>Pakai arsip yang sudah ada di channel itu</b>: untuk komputer kedua setelah arsip dipindah, atau kembali ke channel lama.</span></label>
+      </div>
+      <div id="koneksi-progres" class="hidden"><div class="progress"><i id="koneksi-bar"></i></div><p id="koneksi-teks" class="muted small-note"></p></div>
+      <p id="koneksi-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="button" id="koneksi-cek-btn" class="btn ghost">Cek koneksi</button>
+        <button type="submit" id="koneksi-apply" class="btn primary" disabled>Terapkan</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Pembatalan surat -->
   <dialog id="batal-dialog">
     <form id="batal-form" class="dialog-body">
@@ -494,6 +520,11 @@
       <p class="muted small-note">Terima pesan pribadi dari bot saat ada disposisi untuk Anda, konsep surat yang perlu disetujui, atau keputusan atas konsep Anda.</p>
       <div id="tg-status"></div>
       <div id="tg-kode" class="hidden tg-kode"></div>
+      <details id="tg-manual" class="tg-manual">
+        <summary>Ganti ID Telegram secara manual</summary>
+        <p class="muted small-note">Isi ID angka akun Telegram Anda (cek lewat bot <b>@userinfobot</b>). Setelah itu buka bot persuratan dan tekan <b>Start</b> sekali agar bot boleh mengirim pesan. Kosongkan lalu simpan untuk memutus.</p>
+        <div class="row"><input id="tg-id" inputmode="numeric" maxlength="15" placeholder="mis. 123456789"><button type="button" id="tg-id-save" class="btn ghost small">Simpan ID</button></div>
+      </details>
       <p id="tg-error" class="error"></p>
       <div class="dialog-actions">
         <button type="button" class="btn ghost" data-close>Tutup</button>
