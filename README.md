@@ -6,7 +6,7 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 
 ## Fitur
 
-- **Surat masuk & keluar**: nomor, tanggal, pengirim/tujuan, perihal, klasifikasi, sifat, tenggat, status (baru, diproses, selesai), dan keterangan. Nomor agenda otomatis per tahun (`SM/0001/2026`, `SK/0001/2026`).
+- **Surat masuk & keluar**: nomor, tanggal, pengirim/tujuan, perihal, klasifikasi, sifat, tenggat, status (baru, diproses, selesai), dan keterangan. Setiap surat mendapat **No urut** otomatis per jenis (masuk/keluar) yang mulai lagi dari 1 setiap ganti tahun (surat masuk menurut tahun diterima). Bila surat dihapus, nomornya dipakai lagi oleh surat berikutnya. Nomor surat keluar otomatis juga begitu. Daftar surat menampilkan tanggal diterima dan **nama pencatat** (mis. *Admin Prodi ASP*), 10 surat per halaman.
 - **Lampiran lebih dari satu berkas** per surat (maks. 10): PDF, gambar, dokumen Office, TXT, ZIP/RAR. Ada tombol **📷 Foto** untuk memotret surat langsung dari kamera (di HP atau laptop berkamera).
 - **Disposisi**: teruskan surat ke pejabat/bagian dengan instruksi dan batas waktu, catat tindak lanjut, lalu **cetak lembar disposisi**. Bila semua disposisi selesai, surat otomatis berstatus selesai.
 - **Nomor surat keluar otomatis** sesuai format instansi, mis. `{no}/{kode}/{instansi}/{bulan}/{tahun}` → `001/UND/DISDIK/XII/2026` (diatur di **Pengaturan**).

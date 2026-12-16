@@ -98,6 +98,11 @@
       await showApp(r.user);
     } catch (err) { $('#login-error').textContent = err.message; }
   });
+  $('#pw-toggle').addEventListener('click', () => {
+    const i = $('#login-form input[name=password]');
+    i.type = i.type === 'password' ? 'text' : 'password';
+    $('#pw-toggle').textContent = i.type === 'password' ? 'LIHAT' : 'SEMBUNYI';
+  });
   $('#logout-btn').addEventListener('click', async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); });
 
   async function loadSettings() {
@@ -196,17 +201,53 @@
     return `<div class="sub">Tenggat ${esc(fmtDate(l.tenggat))}</div>`;
   }
 
+  const PAGE_SIZE = 10;
+  const noLabel = (l) => `${l.jenis === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} No. ${l.no ?? l.agenda}${l.tahun ? ` (${l.tahun})` : ''}`;
+
+  function renderPager(total) {
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const pager = $('#pager');
+    pager.classList.toggle('hidden', total <= PAGE_SIZE);
+    if (total <= PAGE_SIZE) { pager.innerHTML = ''; return; }
+    const cur = state.page;
+    // Tampilkan halaman pertama, terakhir, dan dua di sekitar halaman aktif.
+    const nums = [...new Set([1, pages, cur - 1, cur, cur + 1].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
+    const btns = [];
+    nums.forEach((n, i) => {
+      if (i && n - nums[i - 1] > 1) btns.push('<span class="gap">…</span>');
+      btns.push(`<button type="button" data-page="${n}" class="${n === cur ? 'active' : ''}">${n}</button>`);
+    });
+    const from = (cur - 1) * PAGE_SIZE + 1;
+    pager.innerHTML = `<span class="muted">Menampilkan ${from}–${Math.min(total, cur * PAGE_SIZE)} dari ${total} surat</span>
+      <div class="pages"><button type="button" data-page="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>‹ Sebelumnya</button>${btns.join('')}
+      <button type="button" data-page="${cur + 1}" ${cur === pages ? 'disabled' : ''}>Berikutnya ›</button></div>`;
+  }
+  $('#pager').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-page]');
+    if (!b || b.disabled) return;
+    state.page = Number(b.dataset.page);
+    renderTable();
+    $('#letters-view .table-wrap').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+
   function renderTable() {
-    $('#letters-body').innerHTML = state.items.map((l) => `
+    const total = state.items.length;
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    state.page = Math.min(Math.max(1, state.page || 1), pages);
+    const shown = state.items.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+    $('#letters-body').innerHTML = shown.map((l) => `
       <tr data-id="${esc(l.id)}">
-        <td><b>${esc(l.agenda)}</b>${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
+        <td class="col-no"><b class="no">${esc(l.no ?? l.agenda)}</b>${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
         <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span></td>
         <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
+        <td class="nowrap">${l.jenis === 'masuk' ? esc(fmtDate(l.tanggalDiterima)) : '<span class="muted">-</span>'}</td>
         <td>${esc(l.pihak)}<div class="sub">${l.jenis === 'masuk' ? 'Pengirim' : 'Tujuan'}</div></td>
         <td>${esc(l.perihal)}<div class="sub">${l.files.length > 1 ? `📎 ${l.files.length} berkas` : ''}${l.disposisi.length ? ` · ➡ ${l.disposisi.length} disposisi` : ''}</div></td>
+        <td>${esc(l.pencatat || l.createdBy || '-')}</td>
         <td><span class="badge st-${esc(l.status)}">${esc(l.status)}</span>${dueLabel(l)}</td>
         <td class="right"><a class="btn ghost small" href="/api/letters/${encodeURIComponent(l.id)}/file" data-stop>Unduh</a></td>
       </tr>`).join('');
+    renderPager(total);
     const empty = $('#empty');
     empty.classList.toggle('hidden', state.items.length > 0);
     const hasFilter = [...filterParams().keys()].length > 0;
@@ -225,7 +266,7 @@
     markMenu();
   }
   $$('.tab').forEach((b) => b.addEventListener('click', () => { setTab(b.dataset.jenis); reload(); }));
-  const reload = () => loadLetters().catch((e) => toast(e.message, true));
+  const reload = () => { state.page = 1; return loadLetters().catch((e) => toast(e.message, true)); };
 
   // Kartu statistik sebagai filter cepat.
   $$('.stat').forEach((b) => b.addEventListener('click', () => {
@@ -275,7 +316,7 @@
     state.editing = letter;
     form.reset();
     $('#form-error').textContent = '';
-    $('#dialog-title').textContent = letter ? `Ubah Surat ${letter.agenda}` : 'Tambah Surat';
+    $('#dialog-title').textContent = letter ? `Ubah ${noLabel(letter)}` : 'Tambah Surat';
     $('#file-wrap').classList.toggle('hidden', !!letter);
     $('#status-wrap').classList.toggle('hidden', !letter);
     form.berkas.required = !letter;
@@ -310,7 +351,7 @@
         if (!isSuper()) fd.delete('ruang');
         if (form.nomorOtomatis.checked) fd.set('nomor', '');
         const created = await api('/letters', { method: 'POST', body: fd });
-        toast(`Tersimpan: agenda ${created.agenda}${form.nomorOtomatis.checked ? `, nomor ${created.nomor}` : ''}`);
+        toast(`Tersimpan: ${noLabel(created)}${form.nomorOtomatis.checked ? `, nomor ${created.nomor}` : ''}`);
       }
       dlg.close();
       await Promise.all([loadLetters(), loadStats()]);
@@ -334,17 +375,18 @@
 
   function renderDetail(l) {
     state.current = l;
-    $('#detail-title').textContent = `${l.jenis === 'masuk' ? 'Surat Masuk' : 'Surat Keluar'} · ${l.agenda}`;
+    $('#detail-title').textContent = noLabel(l);
     const statusCtl = CAN.disposisi.includes(state.me.role)
       ? `<select id="status-select">${['baru', 'diproses', 'selesai'].map((s) => `<option ${s === l.status ? 'selected' : ''}>${s}</option>`).join('')}</select>`
       : esc(l.status);
     const rows = [
-      ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
+      ['No. urut', esc(`${l.no ?? l.agenda}${l.tahun ? ` / ${l.tahun}` : ''}`)], ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
       ...(l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
       ['Perihal', esc(l.perihal)], ['Klasifikasi', esc(l.klasifikasi || '-')], ['Sifat', esc(l.sifat)],
       ...(isSuper() ? [['Ruang', l.ruang === 'kerjasama' ? '<span class="badge ks">Ruang Kerjasama</span>' : 'Ruang Umum']] : []),
       ['Status', statusCtl], ['Tenggat', `${esc(fmtDate(l.tenggat))}${dueLabel(l)}`],
       ['Keterangan', esc(l.keterangan || '-')],
+      ['Dicatat oleh', esc(l.pencatat || l.createdBy || '-')],
     ];
     $('#detail-meta').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('');
     const sel = $('#status-select');
@@ -450,7 +492,7 @@
   $('#detail-print').addEventListener('click', () => window.open(`/cetak/disposisi/${encodeURIComponent(state.current.id)}`, '_blank'));
   $('#detail-delete').addEventListener('click', async () => {
     const l = state.current;
-    if (!confirm(`Hapus surat ${l.agenda} (${l.nomor})? Semua berkasnya di Telegram juga akan dihapus.`)) return;
+    if (!confirm(`Hapus ${noLabel(l)} (${l.nomor})? Semua berkasnya di Telegram juga akan dihapus.`)) return;
     try {
       const r = await api(`/letters/${encodeURIComponent(l.id)}`, { method: 'DELETE' });
       ddlg.close();

@@ -23,8 +23,7 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; font-weight: 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
 
 .login { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
-.login-card { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 12px; }
-.login-card h1 { margin: 0; font-size: 22px; }
+.login-card { width: 100%; }
 .login-card p { margin: 0; }
 
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
@@ -32,7 +31,7 @@ label.inline { flex-direction: row; align-items: center; gap: 6px; font-weight: 
 .topbar-right { display: flex; align-items: center; gap: 12px; }
 .sync { font-size: 12px; padding: 3px 8px; border-radius: 99px; background: #eef6f1; color: var(--masuk); }
 .sync.warn { background: #fff4e5; color: #b26a00; }
-.container { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: flex; flex-direction: column; gap: 16px; }
+.container { max-width: none; margin: 0; padding: 20px 24px 60px; display: flex; flex-direction: column; gap: 16px; }
 
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .stat { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; }
@@ -169,13 +168,7 @@ table.mini input { padding: 4px 6px; }
 @media (max-width: 800px) { .grid.g3, .cuti-detail, .jenis-grid { grid-template-columns: 1fr; } .grid .span2 { grid-column: auto; } }
 
 /* ---- v1.4: logo, menu samping, ruang Kerjasama ---- */
-.login-card { align-items: stretch; text-align: center; max-width: 400px; }
-.login-card label { text-align: left; }
-.login-logo { width: 96px; height: 96px; object-fit: contain; margin: 4px auto 2px; }
 .instansi-name { font-weight: 700; text-transform: uppercase; text-align: center; line-height: 1.3; letter-spacing: .02em; text-wrap: balance; margin: 0 auto; max-width: 34ch; }
-.login-card h1.instansi-name { font-size: 16px; }
-.login-app { font-size: 20px; font-weight: 700; color: var(--primary); }
-.login-tag { font-size: 13px; }
 
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .brand #brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
@@ -207,3 +200,45 @@ table.mini input { padding: 4px 6px; }
 .logo-set .btn { margin-top: 6px; }
 .file-btn { cursor: pointer; display: inline-block; }
 @media (max-width: 800px) { .view-title { display: none; } .brand #brand-name { max-width: 46vw; } .sync { display: none; } }
+
+/* ---- v1.5: login bergradasi (warna lambang POLNEP), daftar surat ---- */
+.login { background: radial-gradient(1200px 600px at 10% 0%, #22c7e8 0%, transparent 60%), linear-gradient(135deg, #0a2f7a 0%, #0b5fc4 50%, #0a8fd6 100%); position: relative; overflow: hidden; }
+.login-shell { width: 100%; max-width: 940px; display: grid; grid-template-columns: 1.1fr 1fr; background: #fff; border-radius: 22px; overflow: hidden; box-shadow: 0 30px 60px rgba(4, 22, 66, .45); min-height: 480px; }
+.login-hero { position: relative; overflow: hidden; color: #fff; background: linear-gradient(150deg, #13c2e6 0%, #0b7fd8 45%, #0a3f9e 100%); display: flex; align-items: center; padding: 40px 36px; }
+.orb { position: absolute; border-radius: 50%; pointer-events: none; }
+.orb.o1 { width: 340px; height: 340px; right: -120px; top: -110px; background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.28), rgba(255,255,255,.04)); }
+.orb.o2 { width: 200px; height: 200px; left: -70px; bottom: -70px; background: radial-gradient(circle at 35% 30%, #3fd4f0, #0a55b8); box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+.orb.o3 { width: 120px; height: 120px; right: 40px; bottom: 30px; background: radial-gradient(circle at 35% 30%, #ffb15c, #f26b1d); opacity: .9; box-shadow: 0 10px 24px rgba(0,0,0,.25); }
+.orb.o4 { width: 150px; height: 150px; right: -60px; bottom: -60px; background: radial-gradient(circle at 35% 30%, #3fd4f0, #0b5fc4); }
+.hero-content { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; }
+.hero-content .login-logo { width: 92px; height: 92px; object-fit: contain; background: rgba(255,255,255,.95); border-radius: 50%; padding: 8px; box-shadow: 0 8px 20px rgba(0,0,0,.2); }
+.hero-welcome { margin: 8px 0 0; font-size: 30px; font-weight: 800; letter-spacing: .06em; }
+.hero-content .instansi-name { color: #fff; font-size: 16px; text-align: left; margin: 0; max-width: 30ch; }
+.hero-text { margin: 6px 0 0; font-size: 13px; line-height: 1.6; color: rgba(255,255,255,.88); max-width: 38ch; }
+.login-card { position: relative; overflow: hidden; padding: 48px 40px; display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+.login-card h2 { margin: 0; font-size: 30px; font-weight: 800; color: #10224d; }
+.login-card p { margin: 0; }
+.login-tag { font-size: 13px; }
+.field { position: relative; display: block; }
+.field .ico { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); font-size: 16px; opacity: .7; }
+.field input { padding: 13px 14px 13px 44px; background: #f2f4f8; border-color: #f2f4f8; border-radius: 10px; }
+.field input:focus { background: #fff; }
+.pw-toggle { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: 0; background: none; font: inherit; font-size: 11px; font-weight: 700; color: #0b5fc4; cursor: pointer; letter-spacing: .04em; }
+.field input[name=password] { padding-right: 88px; }
+.btn.primary.login-submit { justify-content: center; padding: 12px; font-weight: 700; font-size: 15px; border-radius: 10px; background: linear-gradient(90deg, #0a3f9e, #0b7fd8); }
+.btn.primary.login-submit:hover { background: linear-gradient(90deg, #08327f, #0a6cc0); }
+.login-foot { font-size: 12px; text-align: center; position: relative; z-index: 1; }
+@media (max-width: 760px) {
+  .login-shell { grid-template-columns: 1fr; border-radius: 18px; }
+  .login-hero { padding: 28px 24px; }
+  .hero-welcome { font-size: 24px; }
+  .login-card { padding: 28px 24px; }
+}
+.col-no { width: 56px; text-align: center !important; }
+.col-no .no { font-size: 15px; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 14px; }
+.pager .pages { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.pager button { font: inherit; min-width: 36px; padding: 6px 10px; border: 1px solid var(--line); background: #fff; border-radius: 8px; cursor: pointer; }
+.pager button.active { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.pager button:disabled { opacity: .45; cursor: default; }
+.pager .gap { padding: 0 4px; color: var(--muted); }

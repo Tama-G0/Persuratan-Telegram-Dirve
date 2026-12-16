@@ -68,6 +68,9 @@ function createApp({ store, config }) {
     return RUANG.includes(req.query.ruang) ? req.query.ruang : null;
   };
   const canSeeLetter = (user, l) => { const r = ruangAkses(user.role); return !r || l.ruang === r; };
+  // Nama pencatat surat (mis. "Admin Prodi TI") untuk ditampilkan di daftar.
+  const namaUser = (u) => { const x = u && store.users[String(u).toLowerCase()]; return (x && x.nama) || u || ''; };
+  const withNama = (l) => ({ ...l, pencatat: namaUser(l.createdBy) });
   const letterFor = (req) => {
     const l = store.get(req.params.id);
     if (!l || !canSeeLetter(req.user, l)) { const e = new Error('Surat tidak ditemukan'); e.status = 404; throw e; }
@@ -166,18 +169,18 @@ function createApp({ store, config }) {
     return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, ruang: scopeOf(req) };
   };
 
-  api.get('/letters', (req, res) => res.json({ items: store.list(filtersOf(req)) }));
+  api.get('/letters', (req, res) => res.json({ items: store.list(filtersOf(req)).map(withNama) }));
 
   api.get('/letters/export.csv', (req, res) => {
     const items = store.list(filtersOf(req));
-    const cols = ['agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
+    const cols = ['no', 'tahun', 'agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
     const esc = (v) => {
       let s = String(v ?? '');
       if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // cegah formula injection di Excel
       return `"${s.replace(/"/g, '""')}"`;
     };
-    const rows = [cols.concat('berkas', 'disposisi').join(',')].concat(items.map((l) => cols.map((c) => esc(l[c]))
-      .concat(esc(l.files.map((f) => f.name).join('; ')), esc(l.disposisi.map((d) => `${d.kepada} (${d.status})`).join('; '))).join(',')));
+    const rows = [cols.concat('dicatat_oleh', 'berkas', 'disposisi').join(',')].concat(items.map((l) => cols.map((c) => esc(l[c]))
+      .concat(esc(namaUser(l.createdBy)), esc(l.files.map((f) => f.name).join('; ')), esc(l.disposisi.map((d) => `${d.kepada} (${d.status})`).join('; '))).join(',')));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="daftar-surat.csv"');
     res.send('﻿' + rows.join('\r\n'));
@@ -187,7 +190,7 @@ function createApp({ store, config }) {
     res.json({ nomor: store.previewNomor({ tanggal: req.query.tanggal, kode: req.query.kode, ruang: ruangAkses(req.user.role) || (req.query.ruang === 'kerjasama' ? 'kerjasama' : 'umum') }) });
   });
 
-  api.get('/letters/:id', (req, res) => res.json(letterFor(req)));
+  api.get('/letters/:id', (req, res) => res.json(withNama(letterFor(req))));
 
   api.post('/letters', allow('tulis'), upload.array('berkas', 10), async (req, res) => {
     const body = req.body || {};
@@ -297,7 +300,7 @@ function createApp({ store, config }) {
   const lettersOnly = (req, res, next) => (CAN.lihat.includes(req.user.role) ? next() : res.status(403).type('text').send('Tidak ada akses'));
   app.get('/cetak/agenda', auth.require, lettersOnly, (req, res) => {
     const f = filtersOf(req);
-    res.type('html').send(renderAgenda({ items: store.list(f).reverse(), filters: f, settings: store.settings, user: req.user }));
+    res.type('html').send(renderAgenda({ items: store.list(f).reverse().map(withNama), filters: f, settings: store.settings, user: req.user }));
   });
   app.get('/cetak/disposisi/:id', auth.require, lettersOnly, (req, res) => {
     const l = store.get(req.params.id);

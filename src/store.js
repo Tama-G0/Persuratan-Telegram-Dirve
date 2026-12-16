@@ -60,6 +60,13 @@ function normalizeLetter(l) {
   if (!STATUS.includes(l.status)) l.status = 'baru';
   if (l.tenggat === undefined) l.tenggat = '';
   if (!RUANG.includes(l.ruang)) l.ruang = 'umum';
+  // Nomor urut agenda (No) dan tahunnya; data lama diambil dari teks agenda, mis. SM/0007/2026.
+  if (!Number.isInteger(l.no)) {
+    const m = /(\d+)\/(\d{4})$/.exec(l.agenda || '');
+    l.no = m ? Number(m[1]) : null;
+    if (m && !l.tahun) l.tahun = m[2];
+  }
+  if (!l.tahun) l.tahun = String(l.tanggal || '').slice(0, 4);
   return l;
 }
 
@@ -511,17 +518,37 @@ class LetterStore {
 
   previewNomor({ tanggal, kode, ruang }) {
     const year = (DATE_RE.test(tanggal || '') ? tanggal : localDate()).slice(0, 4);
-    return this.formatNomor((this.counters[nomorKey(year, ruang)] || 0) + 1, { tanggal, kode });
+    return this.formatNomor(this._nextNomorUrut(year, ruang), { tanggal, kode });
+  }
+
+  /** Nomor terkecil yang belum dipakai (mulai 1). Nomor milik surat yang dihapus bisa dipakai lagi. */
+  static _firstFree(used) {
+    let n = 1;
+    while (used.has(n)) n++;
+    return n;
+  }
+
+  /** Nomor urut surat keluar otomatis; mulai lagi dari 1 setiap tahun. */
+  _nextNomorUrut(year, ruang = 'umum') {
+    const used = new Set(this.letters
+      .filter((l) => l.nomorUrut && l.nomorTahun === year && (l.ruang || 'umum') === (ruang || 'umum'))
+      .map((l) => l.nomorUrut));
+    return LetterStore._firstFree(used);
   }
 
   // ---------- operasi surat ----------
 
-  _nextAgenda(jenis, tanggal, ruang = 'umum') {
-    const year = String(tanggal).slice(0, 4);
+  /**
+   * Nomor urut (No) per jenis surat, per ruang, per tahun: mulai lagi dari 1 setiap
+   * ganti tahun, dan nomor surat yang sudah dihapus diisi kembali.
+   */
+  _nextAgenda(jenis, year, ruang = 'umum') {
     const ks = ruang === 'kerjasama';
-    const key = `${ks ? 'ks-' : ''}${jenis}-${year}`;
-    this.counters[key] = (this.counters[key] || 0) + 1;
-    return `${ks ? 'KS-' : ''}${jenis === 'masuk' ? 'SM' : 'SK'}/${String(this.counters[key]).padStart(4, '0')}/${year}`;
+    const used = new Set(this.letters
+      .filter((l) => l.jenis === jenis && l.ruang === ruang && l.tahun === year && l.no)
+      .map((l) => l.no));
+    const no = LetterStore._firstFree(used);
+    return { no, agenda: `${ks ? 'KS-' : ''}${jenis === 'masuk' ? 'SM' : 'SK'}/${String(no).padStart(4, '0')}/${year}` };
   }
 
   list(filters = {}) {
@@ -635,11 +662,14 @@ class LetterStore {
     for (const f of files) letter.files.push(await this._upload(letter, f, user));
     // Nomor agenda (dan nomor surat otomatis) diambil setelah data terbaru dari perangkat lain digabung.
     await this.mutate(() => {
-      letter.agenda = this._nextAgenda(meta.jenis, meta.tanggal, ruang);
+      // Surat masuk dinomori menurut tahun diterima, surat keluar menurut tahun surat.
+      const tahun = (meta.jenis === 'masuk' && meta.tanggalDiterima ? meta.tanggalDiterima : meta.tanggal).slice(0, 4);
+      Object.assign(letter, { tahun }, this._nextAgenda(meta.jenis, tahun, ruang));
       if (autoNomor) {
-        const key = nomorKey(meta.tanggal.slice(0, 4), ruang);
-        this.counters[key] = (this.counters[key] || 0) + 1;
-        letter.nomor = this.formatNomor(this.counters[key], { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
+        const year = meta.tanggal.slice(0, 4);
+        letter.nomorUrut = this._nextNomorUrut(year, ruang);
+        letter.nomorTahun = year;
+        letter.nomor = this.formatNomor(letter.nomorUrut, { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
       }
       letter.history.push({ at: now(), by: user || null, aksi: 'dibuat' });
       this._log(user, 'surat dibuat', `${letter.agenda} ${letter.nomor} — ${letter.perihal}`);
@@ -665,7 +695,13 @@ class LetterStore {
         if (!STATUS.includes(input.status)) throw httpError(400, 'Status tidak valid');
         meta.status = input.status;
       }
+      const pindahRuang = meta.ruang && meta.ruang !== l.ruang;
       Object.assign(l, meta, { updatedAt: now() });
+      if (pindahRuang) {
+        // Pindah ruang: ambil nomor urut baru di ruang tujuan.
+        l.no = null;
+        Object.assign(l, this._nextAgenda(l.jenis, l.tahun, l.ruang));
+      }
       const changed = Object.keys(meta).filter((k) => String(before[k] ?? '') !== String(l[k] ?? ''));
       if (changed.length) {
         l.history.push({ at: now(), by: user || null, aksi: 'diubah', detail: changed.join(', ') });
@@ -873,10 +909,6 @@ function validateDisposisi(input) {
   if (!d.instruksi) throw httpError(400, 'Isi instruksi disposisi');
   if (d.batas && !DATE_RE.test(d.batas)) throw httpError(400, 'Format batas waktu tidak valid');
   return d;
-}
-
-function nomorKey(year, ruang) {
-  return `nomor-keluar-${ruang === 'kerjasama' ? 'ks-' : ''}${year}`;
 }
 
 function caption(l) {

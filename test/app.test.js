@@ -235,8 +235,9 @@ test('laporan buku agenda dan ekspor CSV', async () => {
   let r = await req('/cetak/agenda?jenis=masuk&dari=2026-12-01&sampai=2026-12-31');
   const html = await r.text();
   assert.match(html, /Buku Agenda Surat Masuk/);
-  assert.match(html, /SM\/0001\/2026/);
-  assert.doesNotMatch(html, /SK\/0001\/2026/);
+  assert.match(html, /005\/UND\/2026/);
+  assert.match(html, /<th>No<\/th>/);
+  assert.doesNotMatch(html, /001\/UND\/DISDIK/);
   r = await req('/api/letters/export.csv');
   const text = await r.text();
   assert.match(text, /agenda,jenis,nomor/);
@@ -407,4 +408,32 @@ test('pengaturan disposisi & logo: nama pimpinan dan logo tampil di cetakan', as
   assert.match(html, /Nama Pimpinan/);
   assert.match(html, /NIP 19800101/);
   await req('/api/settings', jsonReq('PUT', { logo: '' }));
+});
+
+test('No urut: mulai dari 1 tiap tahun dan nomor surat terhapus dipakai lagi', async () => {
+  const add = async (o) => { const r = await req('/api/letters', { method: 'POST', body: letterForm({ nomor: 'X', perihal: 'Uji nomor', ...o }) }); assert.strictEqual(r.status, 201, await r.clone().text()); return r.json(); };
+  const a = await add({ tanggal: '2031-03-01', tanggalDiterima: '2031-03-02' });
+  const b = await add({ tanggal: '2031-03-05', tanggalDiterima: '2031-03-05' });
+  assert.deepStrictEqual([a.no, b.no, a.tahun], [1, 2, '2031']);
+  // Surat bertanggal Desember tetapi diterima Januari masuk nomor urut tahun diterima.
+  const c = await add({ tanggal: '2031-12-30', tanggalDiterima: '2032-01-02' });
+  assert.deepStrictEqual([c.no, c.tahun], [1, '2032']);
+  // Hapus No 1 → surat berikutnya mengisi No 1 lagi.
+  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' })).status, 200);
+  const d = await add({ tanggal: '2031-04-01', tanggalDiterima: '2031-04-01' });
+  assert.strictEqual(d.no, 1);
+  const e = await add({ tanggal: '2031-04-02', tanggalDiterima: '2031-04-02' });
+  assert.strictEqual(e.no, 3);
+  // Nomor surat keluar otomatis juga mulai dari 1 tiap tahun dan mengisi nomor yang kosong.
+  const k1 = await add({ jenis: 'keluar', nomor: '', nomorOtomatis: '1', tanggal: '2033-01-10', klasifikasi: 'UND' });
+  const k2 = await add({ jenis: 'keluar', nomor: '', nomorOtomatis: '1', tanggal: '2033-01-11', klasifikasi: 'UND' });
+  assert.deepStrictEqual([k1.no, k1.nomorUrut, k2.nomorUrut], [1, 1, 2]);
+  await req(`/api/letters/${k1.id}`, { method: 'DELETE' });
+  const k3 = await add({ jenis: 'keluar', nomor: '', nomorOtomatis: '1', tanggal: '2033-02-01', klasifikasi: 'UND' });
+  assert.deepStrictEqual([k3.no, k3.nomorUrut], [1, 1]);
+  const k4 = await add({ jenis: 'keluar', nomor: '', nomorOtomatis: '1', tanggal: '2034-01-02', klasifikasi: 'UND' });
+  assert.deepStrictEqual([k4.no, k4.nomorUrut], [1, 1]);
+  // Nama pencatat ikut di daftar.
+  const items = (await (await req('/api/letters?q=Uji nomor')).json()).items;
+  assert.ok(items.every((l) => l.pencatat === 'admin'));
 });

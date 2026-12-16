@@ -9,16 +9,28 @@
 <body>
   <!-- Login -->
   <section id="login-view" class="login hidden">
-    <form id="login-form" class="card login-card">
-      <img class="login-logo" src="/api/logo" alt="Logo instansi">
-      <h1 id="login-instansi" class="instansi-name hidden"></h1>
-      <p class="login-app">Sistem Persuratan</p>
-      <p class="muted login-tag">Arsip surat masuk &amp; keluar, tersimpan di Telegram.</p>
-      <label>Username<input name="username" autocomplete="username" required></label>
-      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-      <p id="login-error" class="error"></p>
-      <button class="btn primary" type="submit">Masuk</button>
-    </form>
+    <div class="login-shell">
+      <div class="login-hero">
+        <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span>
+        <div class="hero-content">
+          <img class="login-logo" src="/api/logo" alt="Logo instansi">
+          <p class="hero-welcome">SELAMAT DATANG</p>
+          <h1 id="login-instansi" class="instansi-name hidden"></h1>
+          <p class="hero-text">Sistem Persuratan: arsip surat masuk &amp; keluar, disposisi, dan formulir cuti yang tersimpan aman di Telegram serta bisa diakses dari perangkat mana saja.</p>
+        </div>
+      </div>
+      <form id="login-form" class="login-card">
+        <span class="orb o4"></span>
+        <h2>Masuk</h2>
+        <p class="muted login-tag">Silakan masuk dengan akun yang diberikan admin.</p>
+        <label class="field"><span class="ico" aria-hidden="true">👤</span><input name="username" autocomplete="username" placeholder="Username" aria-label="Username" required></label>
+        <label class="field"><span class="ico" aria-hidden="true">🔒</span><input name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+          <button type="button" id="pw-toggle" class="pw-toggle">LIHAT</button></label>
+        <p id="login-error" class="error"></p>
+        <button class="btn primary login-submit" type="submit">Masuk</button>
+        <p class="muted login-foot">Lupa password? Hubungi Admin atau Super Admin.</p>
+      </form>
+    </div>
   </section>
 
   <!-- Aplikasi -->
@@ -98,7 +110,7 @@
           </div>
         </div>
         <form id="filter-form" class="filters">
-          <input name="q" type="search" placeholder="Cari nomor, perihal, pengirim/tujuan, agenda, disposisi…">
+          <input name="q" type="search" placeholder="Cari nomor, perihal, pengirim/tujuan, nama, disposisi…">
           <select name="sifat">
             <option value="">Semua sifat</option>
             <option value="biasa">Biasa</option>
@@ -123,11 +135,13 @@
           <table>
             <thead>
               <tr>
-                <th>Agenda</th>
+                <th class="col-no">No</th>
                 <th>Jenis</th>
-                <th>Nomor &amp; Tanggal</th>
+                <th>Nomor &amp; Tanggal Surat</th>
+                <th>Tgl Diterima</th>
                 <th>Pengirim / Tujuan</th>
                 <th>Perihal</th>
+                <th>Nama</th>
                 <th>Status</th>
                 <th class="right">Aksi</th>
               </tr>
@@ -136,6 +150,7 @@
           </table>
           <p id="empty" class="empty hidden"></p>
         </div>
+        <nav id="pager" class="pager hidden" aria-label="Halaman"></nav>
       </section>
     </main>
 
