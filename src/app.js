@@ -11,16 +11,22 @@ const PREVIEW_MIME = /^(application\/pdf|image\/(png|jpeg|webp))$/;
 
 // Hak akses per peran.
 const CAN = {
-  lihat: ['admin', 'staf', 'pimpinan'],
-  tulis: ['admin', 'staf'], // tambah/ubah/hapus surat & lampiran
-  disposisi: ['admin', 'staf', 'pimpinan'],
-  kelola: ['admin'], // pengguna & pengaturan
+  lihat: ['superadmin', 'admin', 'staf', 'pimpinan'],
+  tulis: ['superadmin', 'admin', 'staf'], // tambah/ubah/hapus surat & lampiran
+  disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'],
+  kelola: ['superadmin', 'admin'], // pengguna & pengaturan
+  awasi: ['superadmin'], // log aktivitas
 };
 
 function createApp({ store, config }) {
   const app = express();
   const auth = createAuth({
-    verify: (u, p) => { const user = store.checkLogin(u, p); return user ? user.username : null; },
+    verify: (u, p) => {
+      const user = store.checkLogin(u, p);
+      if (!user) return null;
+      store.logActivity(user.username, 'login').catch(() => {});
+      return user.username;
+    },
     lookup: (u) => store.getUser(u),
     describe: (u) => store.publicUser(u),
     secret: config.sessionSecret,
@@ -66,7 +72,7 @@ function createApp({ store, config }) {
   api.put('/me/password', async (req, res) => {
     const { lama, baru } = req.body || {};
     if (!store.checkLogin(req.user.username, lama || '')) return res.status(400).json({ error: 'Password lama salah' });
-    await store.updateUser(req.user.username, { password: baru || '' });
+    await store.updateUser(req.user.username, { password: baru || '' }, req.user);
     res.json({ ok: true });
   });
 
@@ -122,7 +128,7 @@ function createApp({ store, config }) {
   });
 
   api.delete('/letters/:id', allow('tulis'), async (req, res) => {
-    const { warning } = await store.remove(req.params.id);
+    const { warning } = await store.remove(req.params.id, who(req));
     res.json({ ok: true, warning });
   });
 
@@ -159,20 +165,32 @@ function createApp({ store, config }) {
   api.get('/users', allow('kelola'), (req, res) => {
     res.json({ items: store.activeUsers().map((u) => store.publicUser(u)).sort((a, b) => a.username.localeCompare(b.username)) });
   });
-  api.post('/users', allow('kelola'), async (req, res) => res.status(201).json(await store.addUser(req.body || {})));
+  api.post('/users', allow('kelola'), async (req, res) => res.status(201).json(await store.addUser(req.body || {}, req.user)));
   api.put('/users/:username', allow('kelola'), async (req, res) => {
     const { nama, role, password } = req.body || {};
-    res.json(await store.updateUser(req.params.username, { nama, role, password }));
+    res.json(await store.updateUser(req.params.username, { nama, role, password }, req.user));
   });
   api.delete('/users/:username', allow('kelola'), async (req, res) => {
     if (req.params.username.toLowerCase() === req.user.username.toLowerCase()) return res.status(400).json({ error: 'Tidak bisa menghapus akun sendiri' });
-    await store.removeUser(req.params.username);
+    await store.removeUser(req.params.username, req.user);
     res.json({ ok: true });
   });
 
   // Pengaturan instansi
   api.get('/settings', (req, res) => res.json(store.settings));
-  api.put('/settings', allow('kelola'), async (req, res) => res.json(await store.updateSettings(req.body || {})));
+  api.put('/settings', allow('kelola'), async (req, res) => res.json(await store.updateSettings(req.body || {}, who(req))));
+
+  // Log aktivitas (Super Admin)
+  api.get('/activity', allow('awasi'), (req, res) => {
+    res.json({ items: store.listActivity({ user: req.query.user, q: req.query.q, limit: 500 }) });
+  });
+  api.get('/activity/export.csv', allow('awasi'), (req, res) => {
+    const items = store.listActivity({ user: req.query.user, q: req.query.q, limit: 100000 });
+    const esc = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`; return `"${x.replace(/"/g, '""')}"`; };
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="log-aktivitas.csv"');
+    res.send('\ufeff' + ['waktu,pengguna,aksi,detail', ...items.map((a) => [a.at, a.by, a.aksi, a.detail].map(esc).join(','))].join('\r\n'));
+  });
 
   api.post('/sync', async (req, res) => {
     await store.refresh({ force: true });

@@ -8,7 +8,9 @@ const INDEX_MARKER = '#INDEX_PERSURATAN';
 const JENIS = ['masuk', 'keluar'];
 const SIFAT = ['biasa', 'penting', 'segera', 'rahasia'];
 const STATUS = ['baru', 'diproses', 'selesai'];
-const ROLES = ['admin', 'staf', 'pimpinan'];
+const ROLES = ['superadmin', 'admin', 'staf', 'pimpinan'];
+const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1 };
+const MAX_ACTIVITY = 2000;
 const MAX_FILES = 10;
 const ROMAWI = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
@@ -69,6 +71,7 @@ class LetterStore {
     this.users = {}; // { username_kecil: { username, nama, role, salt, hash, updatedAt, deletedAt } }
     this.settings = { ...DEFAULT_SETTINGS };
     this.meta = {}; // { pengingatTerakhir: 'YYYY-MM-DD' }
+    this.activity = []; // log aktivitas: { id, at, by, aksi, detail }
     this.refreshMinMs = refreshMinMs;
     this._lastRefresh = 0;
     this._refreshing = null;
@@ -106,9 +109,17 @@ class LetterStore {
     if (d.account && !Object.keys(d.users).length) {
       // Migrasi dari versi dengan satu akun.
       const a = d.account;
-      d.users[a.username.toLowerCase()] = { username: a.username, nama: a.username, role: 'admin', salt: a.salt, hash: a.hash, updatedAt: a.updatedAt || '' };
+      d.users[a.username.toLowerCase()] = { username: a.username, nama: a.username, role: 'superadmin', salt: a.salt, hash: a.hash, updatedAt: a.updatedAt || '' };
     }
     delete d.account;
+    // Pastikan selalu ada Super Admin: admin paling awal dinaikkan (data dari versi sebelum ada Super Admin).
+    const active = Object.values(d.users).filter((u) => !u.deletedAt);
+    if (active.length && !active.some((u) => u.role === 'superadmin')) {
+      const first = active.filter((u) => u.role === 'admin')
+        .sort((a, b) => String(a.createdAt || a.updatedAt || '').localeCompare(String(b.createdAt || b.updatedAt || '')) || a.username.localeCompare(b.username))[0];
+      if (first) d.users[first.username.toLowerCase()] = { ...first, role: 'superadmin' };
+    }
+    d.activity = Array.isArray(d.activity) ? d.activity : [];
     d.settings = { ...DEFAULT_SETTINGS, ...(d.settings || {}) };
     d.meta = d.meta || {};
     d.deleted = d.deleted || {};
@@ -124,6 +135,7 @@ class LetterStore {
     this.users = data.users;
     this.settings = data.settings;
     this.meta = data.meta;
+    this.activity = data.activity;
     this.updatedAt = data.updatedAt || null;
   }
 
@@ -136,6 +148,7 @@ class LetterStore {
       users: this.users,
       settings: this.settings,
       meta: this.meta,
+      activity: this.activity,
       deleted: this.deleted,
       letters: this.letters,
     };
@@ -143,7 +156,7 @@ class LetterStore {
 
   _fingerprint(data) {
     const d = data ? LetterStore.normalize(data) : this._serialize();
-    return JSON.stringify([d.letters, d.deleted, d.counters, d.users, d.settings, d.meta]);
+    return JSON.stringify([d.letters, d.deleted, d.counters, d.users, d.settings, d.meta, d.activity]);
   }
 
   /**
@@ -171,6 +184,9 @@ class LetterStore {
     this.users = users;
     this.settings = (remote.settings.updatedAt || '') > (this.settings.updatedAt || '') ? remote.settings : this.settings;
     this.meta = meta;
+    const acts = new Map();
+    for (const a of [...remote.activity, ...this.activity]) acts.set(a.id, a);
+    this.activity = [...acts.values()].sort((a, b) => a.at.localeCompare(b.at)).slice(-MAX_ACTIVITY);
     if ((remote.updatedAt || '') > (this.updatedAt || '')) this.updatedAt = remote.updatedAt;
   }
 
@@ -321,64 +337,106 @@ class LetterStore {
     return ok ? u : null;
   }
 
-  /** Membuat pengguna pertama (admin). Dipakai saat pengaturan awal. */
+  /** Mencatat aktivitas (dipanggil di dalam mutate). */
+  _log(by, aksi, detail = '') {
+    this.activity.push({ id: uid(), at: now(), by: by || null, aksi, detail: String(detail || '').slice(0, 300) });
+    if (this.activity.length > MAX_ACTIVITY) this.activity = this.activity.slice(-MAX_ACTIVITY);
+  }
+
+  logActivity(by, aksi, detail) {
+    return this.mutate(() => this._log(by, aksi, detail));
+  }
+
+  listActivity({ user, q, limit = 300 } = {}) {
+    const ql = String(q || '').toLowerCase();
+    return this.activity
+      .filter((a) => (!user || String(a.by || '').toLowerCase() === user.toLowerCase())
+        && (!ql || `${a.aksi} ${a.detail}`.toLowerCase().includes(ql)))
+      .slice(-limit).reverse();
+  }
+
+  /** Membuat pengguna pertama (Super Admin). Dipakai saat pengaturan awal. */
   bootstrapAdmin({ username, nama, salt, hash, password }) {
     const cred = password ? hashPassword(password) : { salt, hash };
     return this.mutate(() => {
       if (this.activeUsers().length) return;
-      this.users[username.toLowerCase()] = { username, nama: nama || username, role: 'admin', ...cred, updatedAt: now() };
+      this.users[username.toLowerCase()] = { username, nama: nama || username, role: 'superadmin', ...cred, createdAt: now(), updatedAt: now() };
+      this._log(username, 'akun super admin dibuat', username);
     });
   }
 
-  addUser({ username, nama, role, password }) {
+  /** Memeriksa apakah `actor` boleh mengelola pengguna `target` dan memberi peran `role`. */
+  _assertCanManage(actor, target, role) {
+    if (!actor) return; // pemanggilan internal
+    const rank = RANK[actor.role] || 0;
+    if (rank < 2) throw httpError(403, 'Anda tidak punya izin mengelola pengguna');
+    if (target && actor.role !== 'superadmin' && (RANK[target.role] || 0) >= 2) {
+      throw httpError(403, 'Hanya Super Admin yang bisa mengubah atau menghapus akun Admin');
+    }
+    if (role && actor.role !== 'superadmin' && (RANK[role] || 0) >= 2) {
+      throw httpError(403, 'Hanya Super Admin yang bisa memberi peran Admin atau Super Admin');
+    }
+  }
+
+  _superCount() {
+    return this.activeUsers().filter((x) => x.role === 'superadmin').length;
+  }
+
+  addUser({ username, nama, role, password }, actor = null) {
     username = str(username, 40);
     if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw httpError(400, 'Username 3–40 karakter: huruf, angka, titik, garis bawah, atau strip');
     if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
     if (String(password || '').length < 6) throw httpError(400, 'Password minimal 6 karakter');
+    this._assertCanManage(actor, null, role);
     return this.mutate(() => {
       if (this.getUser(username)) throw httpError(400, 'Username sudah dipakai');
-      const u = { username, nama: str(nama, 100) || username, role, ...hashPassword(password), updatedAt: now() };
+      const u = { username, nama: str(nama, 100) || username, role, ...hashPassword(password), createdAt: now(), updatedAt: now() };
       this.users[username.toLowerCase()] = u;
+      this._log(actor && actor.username, 'pengguna ditambah', `${username} (${role})`);
       return this.publicUser(u);
     });
   }
 
-  updateUser(username, { nama, role, password }) {
+  updateUser(username, { nama, role, password }, actor = null) {
     return this.mutate(() => {
       const u = this.getUser(username);
       if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
-      if (role !== undefined) {
+      const self = actor && actor.username.toLowerCase() === u.username.toLowerCase();
+      if (!self || role !== undefined) this._assertCanManage(actor, self ? null : u, role !== undefined && role !== u.role ? role : null);
+      const changes = [];
+      if (role !== undefined && role !== u.role) {
         if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
-        if (u.role === 'admin' && role !== 'admin' && this.activeUsers().filter((x) => x.role === 'admin').length === 1) {
-          throw httpError(400, 'Harus ada minimal satu admin');
-        }
+        if (u.role === 'superadmin' && this._superCount() === 1) throw httpError(400, 'Harus ada minimal satu Super Admin');
+        changes.push(`peran ${u.role} → ${role}`);
         u.role = role;
       }
-      if (nama !== undefined) u.nama = str(nama, 100) || u.username;
+      if (nama !== undefined && (str(nama, 100) || u.username) !== u.nama) { u.nama = str(nama, 100) || u.username; changes.push('nama'); }
       if (password !== undefined && password !== '') {
         if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
         Object.assign(u, hashPassword(password));
+        changes.push('password');
       }
       u.updatedAt = now();
+      if (changes.length) this._log(actor && actor.username, self ? 'akun sendiri diubah' : 'pengguna diubah', `${u.username}: ${changes.join(', ')}`);
       return this.publicUser(u);
     });
   }
 
-  removeUser(username) {
+  removeUser(username, actor = null) {
     return this.mutate(() => {
       const u = this.getUser(username);
       if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
-      if (u.role === 'admin' && this.activeUsers().filter((x) => x.role === 'admin').length === 1) {
-        throw httpError(400, 'Admin terakhir tidak bisa dihapus');
-      }
+      this._assertCanManage(actor, u, null);
+      if (u.role === 'superadmin' && this._superCount() === 1) throw httpError(400, 'Super Admin terakhir tidak bisa dihapus');
       u.deletedAt = now();
       u.updatedAt = u.deletedAt;
+      this._log(actor && actor.username, 'pengguna dihapus', u.username);
     });
   }
 
   // ---------- pengaturan ----------
 
-  updateSettings(input) {
+  updateSettings(input, actor = null) {
     return this.mutate(() => {
       const s = this.settings;
       if (input.namaInstansi !== undefined) s.namaInstansi = str(input.namaInstansi, 200);
@@ -396,6 +454,7 @@ class LetterStore {
       }
       s.updatedAt = now();
       this.settings = { ...s };
+      this._log(actor, 'pengaturan diubah');
       return this.settings;
     });
   }
@@ -541,6 +600,7 @@ class LetterStore {
         letter.nomor = this.formatNomor(this.counters[key], { tanggal: meta.tanggal, kode: input.kodeSurat || meta.klasifikasi });
       }
       letter.history.push({ at: now(), by: user || null, aksi: 'dibuat' });
+      this._log(user, 'surat dibuat', `${letter.agenda} ${letter.nomor} — ${letter.perihal}`);
       letter.updatedAt = now();
       this.letters.push(letter);
     });
@@ -561,7 +621,10 @@ class LetterStore {
       }
       Object.assign(l, meta, { updatedAt: now() });
       const changed = Object.keys(meta).filter((k) => String(before[k] ?? '') !== String(l[k] ?? ''));
-      if (changed.length) l.history.push({ at: now(), by: user || null, aksi: 'diubah', detail: changed.join(', ') });
+      if (changed.length) {
+        l.history.push({ at: now(), by: user || null, aksi: 'diubah', detail: changed.join(', ') });
+        this._log(user, 'surat diubah', `${l.agenda}: ${changed.join(', ')}`);
+      }
       return l;
     });
     await this._updateCaptions(letter);
@@ -577,12 +640,13 @@ class LetterStore {
     }
   }
 
-  async remove(id) {
+  async remove(id, user = null) {
     const letter = await this.mutate(() => {
       const idx = this.letters.findIndex((l) => l.id === id);
       if (idx === -1) throw httpError(404, 'Surat tidak ditemukan');
       const [l] = this.letters.splice(idx, 1);
       this.deleted[id] = now();
+      this._log(user, 'surat dihapus', `${l.agenda} ${l.nomor} — ${l.perihal}`);
       return l;
     });
     let warning = null;
@@ -611,6 +675,7 @@ class LetterStore {
       if (!l) throw httpError(404, 'Surat sudah dihapus');
       l.files.push(...uploaded);
       l.history.push({ at: now(), by: user || null, aksi: 'lampiran ditambah', detail: uploaded.map((f) => f.name).join(', ') });
+      this._log(user, 'lampiran ditambah', `${l.agenda}: ${uploaded.map((f) => f.name).join(', ')}`);
       l.updatedAt = now();
       return l;
     });
@@ -626,6 +691,7 @@ class LetterStore {
       if (l.files.length === 1) throw httpError(400, 'Surat harus punya minimal satu berkas');
       [removed] = l.files.splice(idx, 1);
       l.history.push({ at: now(), by: user || null, aksi: 'lampiran dihapus', detail: removed.name });
+      this._log(user, 'lampiran dihapus', `${l.agenda}: ${removed.name}`);
       l.updatedAt = now();
       return l;
     });
@@ -653,6 +719,7 @@ class LetterStore {
       l.disposisi.push(item);
       if (l.status === 'baru') l.status = 'diproses';
       l.history.push({ at: now(), by: user || null, aksi: 'disposisi', detail: `kepada ${d.kepada}` });
+      this._log(user, 'disposisi', `${l.agenda} → ${d.kepada}`);
       l.updatedAt = now();
       return l;
     });
@@ -672,6 +739,7 @@ class LetterStore {
       d.updatedAt = now();
       d.updatedBy = user || null;
       l.history.push({ at: now(), by: user || null, aksi: 'disposisi diperbarui', detail: `${d.kepada}: ${d.status}` });
+      this._log(user, 'disposisi diperbarui', `${l.agenda} → ${d.kepada}: ${d.status}`);
       // Semua disposisi selesai -> surat selesai.
       if (l.disposisi.length && l.disposisi.every((x) => x.status === 'selesai')) l.status = 'selesai';
       else if (l.status === 'selesai' && d.status !== 'selesai') l.status = 'diproses';
@@ -779,5 +847,5 @@ function caption(l) {
 
 module.exports = {
   LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,
-  INDEX_FILENAME, ROLES, STATUS, httpError,
+  INDEX_FILENAME, ROLES, RANK, STATUS, httpError,
 };

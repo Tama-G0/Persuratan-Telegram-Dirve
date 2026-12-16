@@ -62,7 +62,7 @@ test('login dengan password salah ditolak, benar diterima', async () => {
   const r = await login('admin', 'rahasia123');
   assert.strictEqual(r.status, 200);
   assert.match(r.headers.get('set-cookie'), /HttpOnly/);
-  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'admin' });
+  assert.deepStrictEqual((await r.json()).user, { username: 'admin', nama: 'admin', role: 'superadmin' });
 });
 
 let firstId;
@@ -191,10 +191,44 @@ test('pengguna & peran: staf dan pimpinan', async () => {
   assert.strictEqual((await req('/api/me/password', jsonReq('PUT', { lama: 'staf123', baru: 'baru123' }), 'budi')).status, 200);
   assert.strictEqual((await login('budi', 'baru123')).status, 200);
 
-  // Admin terakhir tidak bisa diturunkan; pengguna yang dihapus langsung kehilangan akses.
+  // Super Admin terakhir tidak bisa diturunkan; pengguna yang dihapus langsung kehilangan akses.
   assert.strictEqual((await req('/api/users/admin', jsonReq('PUT', { role: 'staf' }))).status, 400);
+  assert.strictEqual((await req('/api/users/admin', { method: 'DELETE' })).status, 400);
   assert.strictEqual((await req('/api/users/bos', { method: 'DELETE' })).status, 200);
   assert.strictEqual((await req('/api/letters', {}, 'bos')).status, 401);
+});
+
+test('super admin: admin biasa tidak bisa mengelola admin lain, log aktivitas', async () => {
+  let r = await req('/api/users', jsonReq('POST', { username: 'adm2', nama: 'Admin Dua', role: 'admin', password: 'adm222' }));
+  assert.strictEqual(r.status, 201);
+  await req('/api/users', jsonReq('POST', { username: 'adm3', role: 'admin', password: 'adm333' }));
+  await login('adm2', 'adm222');
+
+  // Admin biasa: boleh kelola staf, tidak boleh menyentuh admin / super admin.
+  assert.strictEqual((await req('/api/users', jsonReq('POST', { username: 'staf9', role: 'staf', password: 'staf99' }), 'adm2')).status, 201);
+  assert.strictEqual((await req('/api/users', jsonReq('POST', { username: 'adm4', role: 'admin', password: 'adm444' }), 'adm2')).status, 403);
+  assert.strictEqual((await req('/api/users/staf9', jsonReq('PUT', { role: 'admin' }), 'adm2')).status, 403);
+  assert.strictEqual((await req('/api/users/adm3', jsonReq('PUT', { password: 'diganti' }), 'adm2')).status, 403);
+  assert.strictEqual((await req('/api/users/admin', { method: 'DELETE' }, 'adm2')).status, 403);
+  assert.strictEqual((await req('/api/users/admin', jsonReq('PUT', { role: 'staf' }), 'adm2')).status, 403);
+  assert.strictEqual((await req('/api/activity', {}, 'adm2')).status, 403, 'log hanya untuk super admin');
+
+  // Super admin bisa semuanya, termasuk menaikkan admin jadi super admin.
+  assert.strictEqual((await req('/api/users/adm3', { method: 'DELETE' })).status, 200);
+  assert.strictEqual((await req('/api/users/adm2', jsonReq('PUT', { role: 'superadmin' }))).status, 200);
+  assert.strictEqual((await req('/api/users/adm2', jsonReq('PUT', { role: 'admin' }))).status, 200);
+
+  r = await req('/api/activity');
+  const items = (await r.json()).items;
+  const aksi = items.map((a) => `${a.by}:${a.aksi}`);
+  assert.ok(aksi.includes('adm2:login'));
+  assert.ok(aksi.includes('admin:pengguna dihapus'));
+  assert.ok(aksi.includes('admin:surat dibuat'));
+  assert.ok(aksi.includes('budi:surat dibuat'));
+  r = await req('/api/activity?user=adm2');
+  assert.ok((await r.json()).items.every((a) => a.by === 'adm2'));
+  r = await req('/api/activity/export.csv');
+  assert.match(await r.text(), /waktu,pengguna,aksi,detail/);
 });
 
 test('laporan buku agenda dan ekspor CSV', async () => {
@@ -220,6 +254,8 @@ test('indeks disinkronkan ke Telegram dan bisa dipulihkan di server baru', async
   assert.ok(fresh.checkLogin('budi', 'baru123'));
   assert.ok(!fresh.getUser('bos'));
   assert.strictEqual(fresh.settings.kodeInstansi, 'DISDIK');
+  assert.strictEqual(fresh.getUser('admin').role, 'superadmin');
+  assert.ok(fresh.activity.length > 5, 'log aktivitas ikut tersimpan di Telegram');
 
   const oldIndex = tg.state.pinned;
   await req('/api/letters', { method: 'POST', body: letterForm({ nomor: '006/2026' }) });
@@ -240,10 +276,20 @@ test('data versi lama (satu berkas, satu akun) dimigrasi otomatis', () => {
     account: { username: 'lama', salt: 'aa', hash: 'bb' },
     letters: [{ id: 'x', jenis: 'masuk', file: { name: 'a.pdf', fileId: 'f', messageId: 9 } }],
   });
-  assert.strictEqual(d.users.lama.role, 'admin');
+  assert.strictEqual(d.users.lama.role, 'superadmin');
   assert.strictEqual(d.letters[0].files[0].name, 'a.pdf');
   assert.deepStrictEqual(d.letters[0].disposisi, []);
   assert.strictEqual(d.letters[0].status, 'baru');
+});
+
+test('data v1.1 tanpa super admin: admin paling awal dinaikkan', () => {
+  const d = LetterStore.normalize({ users: {
+    b: { username: 'b', role: 'admin', createdAt: '2026-02-01' },
+    a: { username: 'a', role: 'admin', createdAt: '2026-01-01' },
+    s: { username: 's', role: 'staf', createdAt: '2025-01-01' },
+  } });
+  assert.strictEqual(d.users.a.role, 'superadmin');
+  assert.strictEqual(d.users.b.role, 'admin');
 });
 
 test('dua perangkat memakai channel yang sama tetap sinkron', async () => {

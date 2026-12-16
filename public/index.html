@@ -25,8 +25,9 @@
       <div class="brand">📨 <span id="brand-name">Sistem Persuratan</span></div>
       <nav class="topnav">
         <button id="report-btn" class="btn ghost small">🖨 Laporan</button>
-        <button id="users-btn" class="btn ghost small" data-role="admin">👥 Pengguna</button>
-        <button id="settings-btn" class="btn ghost small" data-role="admin">⚙ Pengaturan</button>
+        <button id="users-btn" class="btn ghost small" data-perm="kelola">👥 Pengguna</button>
+        <button id="settings-btn" class="btn ghost small" data-perm="kelola">⚙ Pengaturan</button>
+        <button id="activity-btn" class="btn ghost small" data-perm="awasi">🛡 Log Aktivitas</button>
       </nav>
       <div class="topbar-right">
         <span id="sync-status" class="sync"></span>
@@ -195,7 +196,7 @@
   <dialog id="users-dialog" class="wide">
     <div class="dialog-body">
       <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
-      <p class="muted">Admin: semua akses. Staf: catat, ubah, hapus surat, dan disposisi. Pimpinan: melihat, mengubah status, dan memberi disposisi.</p>
+      <p class="muted">Super Admin: pengontrol aplikasi, satu-satunya yang bisa mengelola Admin dan melihat log aktivitas. Admin: kelola surat, pengguna Staf/Pimpinan, dan pengaturan. Staf: catat, ubah, hapus surat, dan disposisi. Pimpinan: melihat, mengubah status, dan memberi disposisi.</p>
       <table>
         <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
         <tbody id="users-body"></tbody>
@@ -204,11 +205,30 @@
       <form id="user-form" class="user-form">
         <input name="username" placeholder="username" required>
         <input name="nama" placeholder="Nama lengkap">
-        <select name="role"><option value="staf">Staf</option><option value="pimpinan">Pimpinan</option><option value="admin">Admin</option></select>
+        <select name="role"></select>
         <input name="password" type="password" placeholder="password (min. 6)" minlength="6" required autocomplete="new-password">
         <button class="btn primary" type="submit">Tambah</button>
       </form>
       <p id="users-error" class="error"></p>
+    </div>
+  </dialog>
+
+  <!-- Log aktivitas -->
+  <dialog id="activity-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>🛡 Log Aktivitas</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <form id="activity-form" class="filters" style="grid-template-columns: 220px 1fr auto">
+        <select name="user"></select>
+        <input name="q" type="search" placeholder="Cari aktivitas (mis. dihapus, login, SM/0001)">
+        <a id="activity-export" class="btn ghost" href="#">Ekspor CSV</a>
+      </form>
+      <div class="table-wrap activity-wrap">
+        <table>
+          <thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Detail</th></tr></thead>
+          <tbody id="activity-body"></tbody>
+        </table>
+      </div>
+      <p class="muted small-note">Menampilkan 500 aktivitas terakhir (tersimpan hingga 2.000 di Telegram). Hanya Super Admin yang bisa melihat log ini.</p>
     </div>
   </dialog>
 

@@ -9,8 +9,9 @@
   const fmtSize = (b) => !b ? '-' : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   const today = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const ROLE_LABEL = { admin: 'Admin', staf: 'Staf', pimpinan: 'Pimpinan' };
-  const CAN = { tulis: ['admin', 'staf'], disposisi: ['admin', 'staf', 'pimpinan'], kelola: ['admin'] };
+  const ROLE_LABEL = { superadmin: 'Super Admin', admin: 'Admin', staf: 'Staf', pimpinan: 'Pimpinan' };
+  const RANK = { superadmin: 3, admin: 2, staf: 1, pimpinan: 1 };
+  const CAN = { tulis: ['superadmin', 'admin', 'staf'], disposisi: ['superadmin', 'admin', 'staf', 'pimpinan'], kelola: ['superadmin', 'admin'], awasi: ['superadmin'] };
 
   const state = { me: null, jenis: '', items: [], current: null, currentFile: null, editing: null, version: null, statsTimer: null, settings: {} };
   const can = (perm) => state.me && CAN[perm].includes(state.me.role);
@@ -47,8 +48,7 @@
     $('#app-view').classList.remove('hidden');
     $('#user-name').textContent = user.nama || user.username;
     $('#user-role').textContent = ROLE_LABEL[user.role] || user.role;
-    $('#user-role').className = 'badge role';
-    $$('[data-role="admin"]').forEach((el) => el.classList.toggle('hidden', user.role !== 'admin'));
+    $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : ''}`;
     $$('[data-perm]').forEach((el) => el.classList.toggle('hidden', !can(el.dataset.perm)));
     await Promise.all([loadLetters(), loadStats(), loadSettings()]);
   }
@@ -380,17 +380,25 @@
 
   // ---------- pengguna ----------
   const udlg = $('#users-dialog');
+  const isMe = (u) => u.username.toLowerCase() === state.me.username.toLowerCase();
+  // Admin biasa tidak bisa mengubah akun Admin/Super Admin lain.
+  const locked = (u) => !isMe(u) && state.me.role !== 'superadmin' && RANK[u.role] >= 2;
+  const roleOptions = (current) => Object.entries(ROLE_LABEL)
+    .filter(([k]) => state.me.role === 'superadmin' || RANK[k] < 2 || k === current)
+    .map(([k, v]) => `<option value="${k}" ${k === current ? 'selected' : ''}>${v}</option>`).join('');
+
   async function loadUsers() {
     const { items } = await api('/users');
     $('#users-body').innerHTML = items.map((u) => `
       <tr data-user="${esc(u.username)}">
         <td><b>${esc(u.username)}</b></td>
         <td><input data-f="nama" value="${esc(u.nama)}"></td>
-        <td><select data-f="role">${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${k === u.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-        <td><input data-f="password" type="password" placeholder="kosongkan bila tetap" autocomplete="new-password"></td>
-        <td class="right"><button class="btn ghost small" data-save>Simpan</button>
-          ${u.username.toLowerCase() !== state.me.username.toLowerCase() ? '<button class="btn danger small" data-remove>Hapus</button>' : ''}</td>
+        <td><select data-f="role" ${locked(u) ? 'disabled' : ''}>${roleOptions(u.role)}</select></td>
+        <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'kosongkan bila tetap'}" autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
+        <td class="right">${locked(u) ? '<span class="muted">🔒 hanya Super Admin</span>' : `<button class="btn ghost small" data-save>Simpan</button>
+          ${isMe(u) ? '' : '<button class="btn danger small" data-remove>Hapus</button>'}`}</td>
       </tr>`).join('');
+    $('#user-form select[name=role]').innerHTML = roleOptions('staf');
   }
   $('#users-btn').addEventListener('click', async () => {
     $('#users-error').textContent = '';
@@ -404,7 +412,7 @@
     try {
       if (e.target.matches('[data-save]')) {
         const body = {};
-        $$('[data-f]', tr).forEach((el) => { body[el.dataset.f] = el.value; });
+        $$('[data-f]', tr).forEach((el) => { if (!el.disabled) body[el.dataset.f] = el.value; });
         await api(`/users/${encodeURIComponent(name)}`, json('PUT', body));
         toast(`Pengguna ${name} disimpan`);
         await loadUsers();
@@ -426,6 +434,28 @@
       await loadUsers();
     } catch (err) { $('#users-error').textContent = err.message; }
   });
+
+  // ---------- log aktivitas (Super Admin) ----------
+  const adlg = $('#activity-dialog');
+  const aform = $('#activity-form');
+  async function loadActivity() {
+    const p = new URLSearchParams();
+    for (const [k, v] of new FormData(aform)) if (v) p.set(k, v);
+    const { items } = await api(`/activity?${p}`);
+    $('#activity-body').innerHTML = items.map((a) => `<tr><td class="nowrap">${esc(fmtTime(a.at))}</td><td><b>${esc(a.by || 'sistem')}</b></td><td>${esc(a.aksi)}</td><td>${esc(a.detail)}</td></tr>`).join('')
+      || '<tr><td colspan="4" class="muted">Belum ada aktivitas.</td></tr>';
+    $('#activity-export').href = `/api/activity/export.csv?${p}`;
+  }
+  $('#activity-btn').addEventListener('click', async () => {
+    try {
+      const { items } = await api('/users');
+      aform.user.innerHTML = '<option value="">Semua pengguna</option>' + items.map((u) => `<option value="${esc(u.username)}">${esc(u.nama)} (${esc(u.username)})</option>`).join('');
+      await loadActivity();
+      adlg.showModal();
+    } catch (e) { toast(e.message, true); }
+  });
+  aform.addEventListener('input', () => { clearTimeout(aform._t); aform._t = setTimeout(() => loadActivity().catch(() => {}), 250); });
+  aform.addEventListener('submit', (e) => e.preventDefault());
 
   // ---------- pengaturan ----------
   const sdlg = $('#settings-dialog');

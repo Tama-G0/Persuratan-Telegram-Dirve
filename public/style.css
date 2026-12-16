@@ -141,3 +141,6 @@ code { background: #f0f3f8; padding: 1px 5px; border-radius: 4px; font-size: 12p
   .filters { grid-template-columns: 1fr 1fr; }
   .user-form { grid-template-columns: 1fr 1fr; }
 }
+.badge.role.super { background: #fdf1d8; color: #9a6400; }
+.activity-wrap { max-height: 55vh; overflow: auto; }
+.nowrap { white-space: nowrap; }

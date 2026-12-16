@@ -12,7 +12,12 @@ Aplikasi web untuk mengarsipkan **surat masuk** dan **surat keluar**, dengan **T
 - **Nomor surat keluar otomatis** sesuai format instansi, mis. `{no}/{kode}/{instansi}/{bulan}/{tahun}` → `001/UND/DISDIK/XII/2026` (diatur di **Pengaturan**).
 - **Tenggat & pengingat**: setiap pagi (jam bisa diatur) aplikasi mengirim daftar surat/disposisi yang tenggatnya hari ini, besok, atau sudah lewat ke channel Telegram.
 - **Laporan**: cetak **buku agenda** per periode (bulan ini, bulan lalu, tahun ini, atau rentang bebas), lalu simpan sebagai PDF. Ekspor CSV juga tersedia.
-- **Banyak pengguna & peran**: *Admin* (semua akses, kelola pengguna & pengaturan), *Staf* (catat, ubah, hapus surat, dan disposisi), *Pimpinan* (melihat, mengubah status, dan memberi disposisi). Setiap surat menyimpan **riwayat** siapa melakukan apa.
+- **Banyak pengguna & peran**:
+  - *Super Admin*: pengontrol aplikasi. Akun pertama yang dibuat di Pengaturan Awal. Hanya Super Admin yang bisa menambah, mengubah, atau menghapus Admin, dan akunnya tidak bisa diganggu Admin lain. Harus selalu ada minimal satu Super Admin.
+  - *Admin*: kelola surat, pengguna Staf/Pimpinan, dan pengaturan.
+  - *Staf*: catat, ubah, hapus surat, dan disposisi.
+  - *Pimpinan*: melihat, mengubah status, dan memberi disposisi.
+- **Log aktivitas** (khusus Super Admin): siapa login, menambah, mengubah, menghapus surat, mengelola pengguna, dan mengubah pengaturan, lengkap dengan waktu. Bisa difilter per pengguna dan diekspor ke CSV. Setiap surat juga menyimpan **riwayat**-nya sendiri.
 - **Bot pencarian di HP**: kirim `/cari undangan`, `/terbaru`, `/surat SM/0001/2026`, atau `/tenggat` ke bot di Telegram, lalu tekan tombol untuk menerima berkasnya. Hanya anggota channel penyimpanan yang bisa memakai bot, dan surat bersifat *rahasia* tidak ditampilkan.
 - Pencarian dan filter (jenis, sifat, status, rentang tanggal, tenggat), pratinjau PDF/gambar, sinkron otomatis antar-komputer.
 
