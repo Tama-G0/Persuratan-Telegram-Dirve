@@ -44,6 +44,12 @@ function canSeeLetter(u, l) {
   return true;
 }
 
+/** Menghapus disposisi: pemberi disposisi itu sendiri, atau Admin/Super Admin. */
+function canDeleteDisposisi(u, d) {
+  if (!u || !d) return false;
+  return PENGELOLA.includes(u.role) || lc(d.by) === lc(u.username);
+}
+
 /** Ubah data surat & lampiran. */
 function canEditLetter(u, l) {
   if (!u) return false;
@@ -84,4 +90,4 @@ function canSeeCuti(u, c, settings) {
   return lc(c.pemohon) === lc(u.username) || isPetugasCuti(u) || canDecideCuti(u, c, 'atasan', settings) || canDecideCuti(u, c, 'pejabat', settings);
 }
 
-module.exports = { BAGIAN, bagianOf, setUserLookup, isSuratProdi, ruangAkses, canApproveKonsep, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };
+module.exports = { canDeleteDisposisi, BAGIAN, bagianOf, setUserLookup, isSuratProdi, ruangAkses, canApproveKonsep, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };

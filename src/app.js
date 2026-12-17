@@ -92,6 +92,7 @@ function createApp({ store, config, backupFetch }) {
     pencatat: namaUser(l.createdBy),
     ...(u ? { bisa: {
       ubah: akses.canEditLetter(u, l), hapus: akses.canDeleteLetter(u, l), untukSaya: akses.disposisiUntuk(u, l).map((d) => d.id),
+      hapusDisposisi: (l.disposisi || []).filter((d) => akses.canDeleteDisposisi(u, d)).map((d) => d.id),
       setujui: !!(l.persetujuan && l.persetujuan.status === 'menunggu') && akses.canApproveKonsep(u, l),
       kirim: l.jenis === 'keluar' && !isKonsep(l) && !l.batal && CAN.tulis.includes(u.role),
     } } : {}),
@@ -251,6 +252,7 @@ function createApp({ store, config, backupFetch }) {
     res.json({ nomor: store.previewNomor({ tanggal: req.query.tanggal, kode: req.query.kode, ruang: ruangAkses(req.user.role) || (req.query.ruang === 'kerjasama' ? 'kerjasama' : 'umum') }) });
   });
 
+  api.post('/letters/pisah-buku-prodi', allow('kelola'), async (req, res) => res.json({ jumlah: await store.separateProdiBooks(req.user.username) }));
   api.post('/letters/isi-unit', allow('kelola'), async (req, res) => res.json({ jumlah: await store.fillUnits(who(req)) }));
 
   api.get('/letters/:id', (req, res) => res.json(withNama(letterFor(req), req.user)));
@@ -360,6 +362,14 @@ function createApp({ store, config, backupFetch }) {
     letterFor(req);
     // Siapa pun yang berhak disposisi boleh memperbarui; penerima selalu boleh menindaklanjuti.
     res.json(withNama(await store.updateDisposisi(req.params.id, req.params.did, req.body || {}, who(req)), req.user));
+  });
+
+  api.delete('/letters/:id/disposisi/:did', allow('disposisi'), async (req, res) => {
+    const l = letterFor(req);
+    const d = (l.disposisi || []).find((x) => x.id === req.params.did);
+    if (!d) return res.status(404).json({ error: 'Disposisi tidak ditemukan' });
+    if (!akses.canDeleteDisposisi(req.user, d)) throw forbid('Disposisi hanya bisa dihapus oleh pemberinya atau Admin');
+    res.json(withNama(await store.removeDisposisi(req.params.id, req.params.did, who(req)), req.user));
   });
 
   // Penerima disposisi: akun (selain Pegawai) dan unit yang bisa melihat ruang surat itu.

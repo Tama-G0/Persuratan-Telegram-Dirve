@@ -195,8 +195,11 @@ function installCuti(Store) {
         updatedAt: now(),
         history: [{ at: now(), by: user, aksi: 'diajukan' }],
       });
-      this.counters[`cuti-${year}`] = (this.counters[`cuti-${year}`] || 0) + 1;
-      c.nomor = `CT/${String(this.counters[`cuti-${year}`]).padStart(4, '0')}/${year}`;
+      // Nomor cuti mengisi nomor yang kosong (mis. karena pengajuan dihapus), jadi mengikuti jumlah yang ada.
+      const used = new Set(this.cuti.map((x) => new RegExp(`^CT/(\\d+)/${year}$`).exec(x.nomor || '')).filter(Boolean).map((m) => Number(m[1])));
+      let no = 1;
+      while (used.has(no)) no++;
+      c.nomor = `CT/${String(no).padStart(4, '0')}/${year}`;
       this.cuti.push(c);
       // Simpan profil pegawai untuk pengisian otomatis berikutnya.
       const u = this.getUser(user);
@@ -270,7 +273,7 @@ function installCuti(Store) {
       if (idx === -1) throw httpError(404, 'Pengajuan cuti tidak ditemukan');
       const c = this.cuti[idx];
       const own = String(c.pemohon).toLowerCase() === actor.username.toLowerCase();
-      if (!['superadmin', 'admin'].includes(actor.role) && !(own && c.status === 'menunggu atasan')) {
+      if (!isPetugasCuti(actor) && !(own && c.status === 'menunggu atasan')) {
         throw httpError(403, 'Pengajuan ini tidak bisa dibatalkan');
       }
       this.cuti.splice(idx, 1);

@@ -255,7 +255,7 @@ class LetterStore {
         }
       }
     };
-    fix((l) => `${l.ruang}|${l.jenis}|${l.tahun}`, (l) => l.no, (l, n) => {
+    fix((l) => `${l.ruang}|${l.jenis}|${l.tahun}|${l.buku || ''}`, (l) => l.no, (l, n) => {
       const lama = l.agenda;
       Object.assign(l, { no: n, agenda: lama.replace(/\/\d+\//, `/${String(n).padStart(4, '0')}/`) });
       this._log(null, 'nomor ganda diperbaiki', `${lama} → ${l.agenda}`);
@@ -677,13 +677,62 @@ class LetterStore {
    * Nomor urut (No) per jenis surat, per ruang, per tahun: mulai lagi dari 1 setiap
    * ganti tahun, dan nomor surat yang sudah dihapus diisi kembali.
    */
-  _nextAgenda(jenis, year, ruang = 'umum') {
+  /**
+   * Nomor urut berikutnya. Tiap prodi punya buku agenda sendiri (buku = unit prodi),
+   * surat lainnya memakai buku agenda umum (buku kosong).
+   */
+  _nextAgenda(jenis, year, ruang = 'umum', buku = '') {
     const ks = ruang === 'kerjasama';
     const used = new Set(this.letters
-      .filter((l) => l.jenis === jenis && l.ruang === ruang && l.tahun === year && l.no)
+      .filter((l) => l.jenis === jenis && l.ruang === ruang && l.tahun === year && (l.buku || '') === (buku || '') && l.no)
       .map((l) => l.no));
     const no = LetterStore._firstFree(used);
-    return { no, agenda: `${ks ? 'KS-' : ''}${jenis === 'masuk' ? 'SM' : 'SK'}/${String(no).padStart(4, '0')}/${year}` };
+    return { no, agenda: LetterStore._agendaCode(jenis, year, ruang, buku, no) };
+  }
+
+  static _agendaCode(jenis, year, ruang, buku, no) {
+    return `${ruang === 'kerjasama' ? 'KS-' : ''}${jenis === 'masuk' ? 'SM' : 'SK'}${buku ? `-${buku}` : ''}/${String(no).padStart(4, '0')}/${year}`;
+  }
+
+  /** Buku agenda untuk surat yang dicatat pengguna ini: unit prodi untuk Admin Prodi. */
+  _bukuOf(username) {
+    const u = this.getUser(username);
+    return u && u.role === 'admin_prodi' && u.unit ? String(u.unit).trim().toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 12) : '';
+  }
+
+  /**
+   * Memisahkan surat prodi lama ke buku agendanya masing-masing dan menyusun ulang
+   * nomor urutnya (per tahun, urut tanggal dicatat). Surat lain tidak diubah.
+   */
+  separateProdiBooks(actor) {
+    return this.mutate(() => {
+      const groups = new Map();
+      for (const l of this.letters) {
+        if (l.buku || !l.no) continue;
+        const buku = this._bukuOf(l.createdBy);
+        if (!buku) continue;
+        const k = `${l.ruang}|${l.jenis}|${l.tahun}|${buku}`;
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push(l);
+      }
+      let n = 0;
+      for (const [k, list] of groups) {
+        const buku = k.split('|')[3];
+        const used = new Set(this.letters.filter((l) => l.buku === buku && `${l.ruang}|${l.jenis}|${l.tahun}|${l.buku}` === k).map((l) => l.no));
+        list.sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+        for (const l of list) {
+          const no = LetterStore._firstFree(used);
+          used.add(no);
+          const lama = l.agenda;
+          Object.assign(l, { buku, no, agenda: LetterStore._agendaCode(l.jenis, l.tahun, l.ruang, buku, no), updatedAt: now() });
+          l.history.push({ at: now(), by: actor || null, aksi: 'nomor urut dipindah ke buku prodi', detail: `${lama} → ${l.agenda}` });
+          if (this.tg) this._updateCaptions(l).catch(() => {});
+          n++;
+        }
+      }
+      if (n) this._log(actor, 'nomor urut surat prodi dipisah', `${n} surat`);
+      return n;
+    });
   }
 
   list(filters = {}) {
@@ -820,6 +869,7 @@ class LetterStore {
       ...meta,
       ruang,
       unit: (this.getUser(user) || {}).unit || '',
+      buku: this._bukuOf(user),
       nomor: meta.nomor || (konsep ? '(menunggu persetujuan)' : '(otomatis)'),
       ...(konsep ? { persetujuan: { status: 'menunggu', diajukan: now() }, nomorOtomatis: autoNomor, kodeSurat: str(input.kodeSurat, 40) } : {}),
       files: [],
@@ -833,7 +883,7 @@ class LetterStore {
       // Surat masuk dinomori menurut tahun diterima, surat keluar menurut tahun surat.
       const tahun = (meta.jenis === 'masuk' && meta.tanggalDiterima ? meta.tanggalDiterima : meta.tanggal).slice(0, 4);
       if (konsep) Object.assign(letter, { tahun, no: null, agenda: '(konsep)' });
-      else Object.assign(letter, { tahun }, this._nextAgenda(meta.jenis, tahun, ruang));
+      else Object.assign(letter, { tahun }, this._nextAgenda(meta.jenis, tahun, ruang, letter.buku));
       if (autoNomor && !konsep) {
         const year = meta.tanggal.slice(0, 4);
         letter.nomorUrut = this._nextNomorUrut(year, ruang);
@@ -870,7 +920,7 @@ class LetterStore {
       if (pindahRuang) {
         // Pindah ruang: ambil nomor urut baru di ruang tujuan.
         l.no = null;
-        Object.assign(l, this._nextAgenda(l.jenis, l.tahun, l.ruang));
+        Object.assign(l, this._nextAgenda(l.jenis, l.tahun, l.ruang, l.buku));
       }
       const changed = Object.keys(meta).filter((k) => String(before[k] ?? '') !== String(l[k] ?? ''));
       if (changed.length) {
@@ -997,6 +1047,23 @@ class LetterStore {
       if (l.status === 'baru') l.status = 'diproses';
       l.history.push({ at: now(), by: user || null, aksi: 'disposisi', detail: `kepada ${d.kepada}` });
       this._log(user, 'disposisi', `${l.agenda} → ${d.kepada}`);
+      l.updatedAt = now();
+      return l;
+    });
+  }
+
+  /** Menghapus disposisi yang salah tujuan. */
+  removeDisposisi(id, did, user) {
+    return this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat tidak ditemukan');
+      const d = l.disposisi.find((x) => x.id === did);
+      if (!d) throw httpError(404, 'Disposisi tidak ditemukan');
+      l.disposisi = l.disposisi.filter((x) => x.id !== did);
+      if (!l.disposisi.length && l.status === 'diproses') l.status = 'baru';
+      else if (l.disposisi.length && l.disposisi.every((x) => x.status === 'selesai')) l.status = 'selesai';
+      l.history.push({ at: now(), by: user || null, aksi: 'disposisi dihapus', detail: `kepada ${d.kepada}` });
+      this._log(user, 'disposisi dihapus', `${l.agenda} → ${d.kepada}`);
       l.updatedAt = now();
       return l;
     });

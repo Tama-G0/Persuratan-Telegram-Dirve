@@ -171,3 +171,15 @@ test('atasan langsung dipilih: hanya atasan itu yang bisa memberi pertimbangan',
   assert.strictEqual((await (await req(`/api/cuti/${c.id}/keputusan/pejabat`, json('POST', { keputusan: 'disetujui' }), 'kepala')).json()).status, 'disetujui');
   await store.updateSettings({ pejabatUser: '' });
 });
+
+test('nomor cuti mengisi nomor kosong; petugas kepegawaian bisa menghapus', async () => {
+  const buat = async (mulai) => (await (await req('/api/cuti', json('POST', pengajuan({ mulai, selesai: mulai })), 'pegawai2')).json());
+  const a = await buat('2026-09-01');
+  const b = await buat('2026-09-02');
+  const nomorB = b.nomor;
+  assert.strictEqual((await req(`/api/cuti/${b.id}`, { method: 'DELETE' }, 'stafbiasa')).status >= 400, true);
+  assert.strictEqual((await req(`/api/cuti/${b.id}`, { method: 'DELETE' }, 'petugas')).status, 200);
+  const c = await buat('2026-09-03');
+  assert.strictEqual(c.nomor, nomorB, 'nomor yang kosong dipakai lagi');
+  assert.notStrictEqual(a.nomor, c.nomor);
+});

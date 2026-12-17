@@ -66,7 +66,7 @@ function installAlur(Store) {
       if (ok) {
         if (tanggal) x.tanggal = tanggal;
         x.tahun = x.tanggal.slice(0, 4);
-        Object.assign(x, this._nextAgenda('keluar', x.tahun, x.ruang));
+        Object.assign(x, this._nextAgenda('keluar', x.tahun, x.ruang, x.buku));
         if (x.nomorOtomatis) {
           x.nomorTahun = x.tanggal.slice(0, 4);
           x.nomorUrut = this._nextNomorUrut(x.nomorTahun, x.ruang);

@@ -531,7 +531,7 @@
     const canDispo = can('disposisi');
     $('#dispo-list').innerHTML = l.disposisi.length ? l.disposisi.map((d) => `
       <div class="dispo" data-did="${esc(d.id)}">
-        <div class="head"><b>➡ ${esc(d.kepada)}</b>${l.bisa && (l.bisa.untukSaya || []).includes(d.id) ? '<span class="badge ks">untuk Anda</span>' : ''}<span class="badge st-${d.status === 'proses' ? 'diproses' : d.status === 'belum' ? 'baru' : 'selesai'}">${esc(d.status)}</span></div>
+        <div class="head"><b>➡ ${esc(d.kepada)}</b>${l.bisa && (l.bisa.untukSaya || []).includes(d.id) ? '<span class="badge ks">untuk Anda</span>' : ''}<span class="badge st-${d.status === 'proses' ? 'diproses' : d.status === 'belum' ? 'baru' : 'selesai'}">${esc(d.status)}</span>${l.bisa && (l.bisa.hapusDisposisi || []).includes(d.id) ? '<button type="button" class="x dispo-del" data-ddel title="Hapus disposisi ini (salah tujuan)">✕</button>' : ''}</div>
         <div>${esc(d.instruksi)}</div>
         <div class="meta">oleh ${esc(d.by || '-')} · ${esc(fmtTime(d.at))}${d.batas ? ` · batas ${esc(fmtDate(d.batas))}` : ''}</div>
         ${d.catatan ? `<div class="meta">Catatan: ${esc(d.catatan)}</div>` : ''}
@@ -718,6 +718,14 @@
     const l = await act(() => api(`/letters/${encodeURIComponent(state.current.id)}/disposisi`, json('POST', body)), 'Disposisi ditambahkan');
     if (l) { e.target.reset(); $('#dispo-kepada').classList.add('hidden'); $('#dispo-kepada').required = false; }
   });
+  $('#dispo-list').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-ddel]');
+    if (!del) return;
+    const box = del.closest('[data-did]');
+    const d = state.current.disposisi.find((x) => x.id === box.dataset.did);
+    if (!confirm(`Hapus disposisi kepada "${d ? d.kepada : ''}"? Gunakan ini bila disposisi salah tujuan.`)) return;
+    act(() => api(`/letters/${encodeURIComponent(state.current.id)}/disposisi/${encodeURIComponent(box.dataset.did)}`, { method: 'DELETE' }), 'Disposisi dihapus');
+  });
   $('#dispo-list').addEventListener('change', (e) => {
     const box = e.target.closest('[data-did]');
     if (!box) return;
@@ -789,6 +797,10 @@
         await loadUsers();
       }
     } catch (err) { $('#users-error').textContent = err.message; }
+  });
+  $('#pisah-buku').addEventListener('click', async () => {
+    if (!confirm('Surat lama yang dicatat Admin Prodi akan diberi No. urut baru di buku agenda prodinya (mulai dari 1, urut waktu dicatat). Nomor surat tidak berubah. Lanjutkan?')) return;
+    try { const r = await api('/letters/pisah-buku-prodi', { method: 'POST' }); toast(`${r.jumlah} surat prodi dipindah ke buku agendanya`); reload(); loadStats().catch(() => {}); } catch (e) { $('#users-error').textContent = e.message; }
   });
   $('#fill-units').addEventListener('click', async () => {
     try { const r = await api('/letters/isi-unit', { method: 'POST' }); toast(`${r.jumlah} surat lama diberi unit`); reload(); } catch (e) { $('#users-error').textContent = e.message; }
@@ -1268,7 +1280,7 @@
     const own = c.pemohon && c.pemohon.toLowerCase() === state.me.username.toLowerCase();
     const waiting = c.status === 'menunggu atasan';
     $('#cd-edit').classList.toggle('hidden', !(petugas || (own && waiting)));
-    $('#cd-delete').classList.toggle('hidden', !(['superadmin', 'admin'].includes(state.me.role) || (own && waiting)));
+    $('#cd-delete').classList.toggle('hidden', !(['superadmin', 'admin'].includes(state.me.role) || state.petugasCuti || (own && waiting)));
     $('#cd-delete').textContent = own && waiting ? 'Batalkan pengajuan' : 'Hapus';
   }
   cdlg.addEventListener('submit', async (e) => {

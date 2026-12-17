@@ -323,6 +323,8 @@ tr.is-batal td .no { text-decoration: line-through; }
 .progress { height: 10px; border-radius: 99px; background: #e5e7eb; overflow: hidden; margin-top: 8px; }
 .progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2a7ae2, #22c55e); transition: width .3s; }
 #koneksi-mode .check { align-items: flex-start; margin: 6px 0; }
+.dispo .head .dispo-del { margin-left: auto; border: 0; background: #fee2e2; color: #b91c1c; width: 24px; height: 24px; border-radius: 50%; cursor: pointer; font-size: 12px; }
+.dispo .head .dispo-del:hover { background: #ef4444; color: #fff; }
 .tg-manual { margin: 10px 0; }
 .tg-manual summary { cursor: pointer; color: var(--primary); font-weight: 600; }
 .tg-manual .row { display: flex; gap: 8px; margin-top: 6px; }

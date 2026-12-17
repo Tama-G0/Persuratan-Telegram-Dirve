@@ -137,3 +137,29 @@ test('petugas bagian (Kepegawaian/Kemahasiswaan/Akademik) tidak melihat surat pr
   const byAsp = await ids('admin', '?pencatat=ASP');
   assert.ok(byAsp.includes(prodi.id) && !byAsp.includes(umum.id));
 });
+
+test('hapus disposisi salah tujuan; buku agenda prodi terpisah', async () => {
+  const m = await add('umum', { perihal: 'Surat salah dispo' });
+  let l = await (await req(`/api/letters/${m.id}/disposisi`, json('POST', { kepadaUnit: 'TI', instruksi: 'Salah tujuan' }), 'kepala')).json();
+  const did = l.disposisi[0].id;
+  assert.ok(l.bisa.hapusDisposisi.includes(did));
+  assert.strictEqual((await req(`/api/letters/${m.id}/disposisi/${did}`, { method: 'DELETE' }, 'staf1')).status, 403);
+  l = await (await req(`/api/letters/${m.id}/disposisi/${did}`, { method: 'DELETE' }, 'kepala')).json();
+  assert.strictEqual(l.disposisi.length, 0);
+  assert.strictEqual(l.status, 'baru');
+  // Buku agenda prodi: surat baru ASP mulai dari nomor kecil sendiri, bukan meneruskan buku umum.
+  await store.addUser({ username: 'asp2', nama: 'ASP Dua', role: 'admin_prodi', unit: 'ASP', password: 'rahasia123' });
+  const r0 = await req('/api/login', json('POST', { username: 'asp2', password: 'rahasia123' }), null);
+  cookies.asp2 = r0.headers.get('set-cookie').split(';')[0];
+  const baru = await add('asp2', { perihal: 'Buku prodi' });
+  assert.match(baru.agenda, /^SM-ASP\/\d{4}\/2026$/);
+  const umum = await add('umum', { perihal: 'Buku umum' });
+  assert.match(umum.agenda, /^SM\/\d{4}\/2026$/);
+  // Surat prodi lama (dicatat sebelum ada buku prodi) dipindah ke buku prodinya.
+  const lama = store.letters.find((x) => x.buku === 'ASP');
+  await store.mutate(() => { delete lama.buku; lama.no = 99; });
+  const n = (await (await req('/api/letters/pisah-buku-prodi', { method: 'POST' }, 'admin')).json()).jumlah;
+  assert.ok(n >= 1);
+  const asp = store.letters.filter((x) => x.buku === 'ASP' && x.jenis === 'masuk' && x.tahun === '2026').map((x) => x.no).sort((a, b) => a - b);
+  assert.deepStrictEqual(asp, asp.map((_, i) => i + 1), 'nomor buku ASP berurutan dari 1');
+});
