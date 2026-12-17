@@ -88,6 +88,10 @@
     for (const el of $('#filter-form').elements) if (el.name) el.value = '';
     $$('.stat').forEach((x) => x.classList.remove('active'));
     $$('.tab[data-jenis]').forEach((x) => x.classList.toggle('active', x.dataset.jenis === ''));
+    state.kategori = '';
+    $$('.tab[data-kategori]').forEach((x) => x.classList.toggle('active', x.dataset.kategori === ''));
+    $('#tabs-ks').classList.toggle('hidden', user.role !== 'admin_kerjasama');
+    $('#tabs-ks').previousElementSibling.classList.toggle('hidden', user.role === 'admin_kerjasama');
     const jam = new Date().getHours();
     const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
     $('#hero-greet').textContent = `${sapa}, ${user.nama || user.username} 👋`;
@@ -179,6 +183,7 @@
     const p = new URLSearchParams();
     for (const [k, v] of new FormData($('#filter-form'))) if (v) p.set(k, v);
     if (state.jenis) p.set('jenis', state.jenis);
+    if (state.kategori && isKs()) p.set('kategori', state.kategori);
     if (state.ruang && isSuper()) p.set('ruang', state.ruang);
     return p;
   }
@@ -284,7 +289,7 @@
     $('#letters-body').innerHTML = shown.map((l) => `
       <tr data-id="${esc(l.id)}" class="${l.batal ? 'is-batal' : ''}">
         <td class="col-no"><b class="no">${esc(l.no ?? (l.persetujuan ? '–' : l.agenda))}</b>${l.batal ? '<div><span class="badge batal">Batal</span></div>' : ''}${konsepBadge(l)}${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
-        <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span></td>
+        <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span>${l.kategori ? `<div><span class="badge ks">${esc(KATEGORI_LABEL[l.kategori] || l.kategori)}</span></div>` : ''}</td>
         <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
         <td class="nowrap">${l.jenis === 'masuk' ? esc(fmtDate(l.tanggalDiterima)) : '<span class="muted">-</span>'}</td>
         <td>${esc(l.pihak)}<div class="sub">${l.jenis === 'masuk' ? 'Pengirim' : 'Tujuan'}</div></td>
@@ -305,11 +310,19 @@
   });
 
   function setTab(jenis) {
-    $$('.tab').forEach((x) => x.classList.toggle('active', x.dataset.jenis === jenis));
+    $$('.tab[data-jenis]').forEach((x) => x.classList.toggle('active', x.dataset.jenis === jenis));
     state.jenis = jenis;
     markMenu();
   }
-  $$('.tab').forEach((b) => b.addEventListener('click', () => { setTab(b.dataset.jenis); reload(); }));
+  $$('.tab[data-jenis]').forEach((b) => b.addEventListener('click', () => { setTab(b.dataset.jenis); reload(); }));
+  // Admin Kerjasama: tab Semua / MOU / PKS.
+  const isKs = () => state.me && state.me.role === 'admin_kerjasama';
+  function setKategori(k) {
+    state.kategori = k;
+    $$('.tab[data-kategori]').forEach((x) => x.classList.toggle('active', x.dataset.kategori === k));
+  }
+  $$('.tab[data-kategori]').forEach((b) => b.addEventListener('click', () => { setKategori(b.dataset.kategori); reload(); }));
+  const KATEGORI_LABEL = { mou: 'MOU', pks: 'PKS' };
   const reload = () => { state.page = 1; return loadLetters().catch((e) => toast(e.message, true)); };
 
   // Kartu statistik sebagai filter cepat.
@@ -346,6 +359,7 @@
     const masuk = form.jenis.value === 'masuk';
     $('#pihak-label').textContent = masuk ? 'Pengirim' : 'Tujuan / penerima';
     $('#diterima-wrap').classList.toggle('hidden', !masuk);
+    $('#kategori-wrap').classList.toggle('hidden', form.ruang.value !== 'kerjasama' && !isKs());
     $('#auto-wrap').classList.toggle('hidden', masuk || !!state.editing);
     $('#konsep-wrap').classList.toggle('hidden', masuk || !!state.editing);
     if (masuk) { form.nomorOtomatis.checked = false; form.konsep.checked = false; }
@@ -358,7 +372,7 @@
   form.nomorOtomatis.addEventListener('change', syncFormLabels);
   form.konsep.addEventListener('change', syncFormLabels);
   form.tanggal.addEventListener('change', updateAutoPreview);
-  form.ruang.addEventListener('change', updateAutoPreview);
+  form.ruang.addEventListener('change', () => { syncFormLabels(); });
   form.klasifikasi.addEventListener('input', () => { clearTimeout(form._t); form._t = setTimeout(updateAutoPreview, 300); });
 
   function openForm(letter = null) {
@@ -374,9 +388,11 @@
     form.unit.value = letter ? letter.unit || '' : '';
     form.ruang.value = letter ? letter.ruang || 'umum' : state.ruang || 'umum';
     if (letter) {
+      form.kategori.value = letter.kategori || '';
       for (const k of ['jenis', 'sifat', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'keterangan', 'tenggat', 'status']) form[k].value = letter[k] || '';
     } else {
       form.jenis.value = state.jenis || 'masuk';
+      form.kategori.value = isKs() ? state.kategori || '' : '';
       form.tanggal.value = today();
       if (form.jenis.value === 'masuk') form.tanggalDiterima.value = today();
     }
@@ -437,6 +453,7 @@
     const rows = [
       ['No. urut', isKonsep(l) ? '<span class="muted">terbit setelah konsep disetujui</span>' : esc(`${l.no ?? l.agenda}${l.tahun ? ` / ${l.tahun}` : ''}`)], ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
       ...(l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
+      ...(l.kategori || l.ruang === 'kerjasama' ? [['Jenis dokumen', esc(KATEGORI_LABEL[l.kategori] || '-')]] : []),
       ['Perihal', esc(l.perihal)], ['Klasifikasi', esc(l.klasifikasi || '-')], ['Sifat', esc(l.sifat)],
       ...(isSuper() ? [['Ruang', l.ruang === 'kerjasama' ? '<span class="badge ks">Ruang Kerjasama</span>' : 'Ruang Umum']] : []),
       ['Status', statusCtl], ['Tenggat', `${esc(fmtDate(l.tenggat))}${dueLabel(l)}`],

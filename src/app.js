@@ -223,8 +223,8 @@ function createApp({ store, config, backupFetch }) {
   });
 
   const filtersOf = (req) => {
-    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat } = req.query;
-    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, ruang: scopeOf(req) };
+    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori } = req.query;
+    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, ruang: scopeOf(req) };
   };
 
   const visibleList = (req) => store.list(filtersOf(req)).filter((l) => canSeeLetter(req.user, l)

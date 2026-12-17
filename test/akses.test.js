@@ -99,3 +99,17 @@ test('disposisi ke unit: Admin Prodi unit itu ikut melihat surat', async () => {
   assert.strictEqual((await r.json()).unit, 'TI');
   await req('/api/users/asp', json('PUT', { unit: 'ASP' }), 'admin');
 });
+
+test('surat kerjasama bisa ditandai MOU/PKS dan difilter per jenis dokumen', async () => {
+  await store.addUser({ username: 'ksama', nama: 'Admin KS', role: 'admin_kerjasama', password: 'rahasia123' });
+  const r0 = await req('/api/login', json('POST', { username: 'ksama', password: 'rahasia123' }), null);
+  cookies.ksama = r0.headers.get('set-cookie').split(';')[0];
+  const mou = await add('ksama', { perihal: 'MOU kampus', kategori: 'mou' });
+  const pks = await add('ksama', { perihal: 'PKS industri', kategori: 'pks' });
+  assert.strictEqual(mou.kategori, 'mou');
+  assert.deepStrictEqual(await ids('ksama', '?kategori=mou'), [mou.id]);
+  assert.deepStrictEqual(await ids('ksama', '?kategori=pks'), [pks.id]);
+  assert.strictEqual((await ids('ksama')).length, 2);
+  const r = await req('/api/letters', { method: 'POST', body: form({ perihal: 'x', kategori: 'lain' }) }, 'ksama');
+  assert.strictEqual(r.status, 400);
+});

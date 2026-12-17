@@ -123,6 +123,11 @@
             <button class="tab" data-jenis="masuk">Surat Masuk</button>
             <button class="tab" data-jenis="keluar">Surat Keluar</button>
           </div>
+          <div id="tabs-ks" class="tabs hidden" role="tablist">
+            <button class="tab active" data-kategori="">Semua</button>
+            <button class="tab" data-kategori="mou">MOU</button>
+            <button class="tab" data-kategori="pks">PKS</button>
+          </div>
           <div class="toolbar-actions">
             <button id="export-btn" class="btn ghost">Ekspor CSV</button>
             <button id="add-btn" class="btn primary" data-perm="tulis">+ Tambah Surat</button>
@@ -216,6 +221,13 @@
           <select name="jenis" required>
             <option value="masuk">Surat Masuk</option>
             <option value="keluar">Surat Keluar</option>
+          </select>
+        </label>
+        <label id="kategori-wrap" class="hidden">Jenis dokumen kerjasama
+          <select name="kategori">
+            <option value="">— Pilih —</option>
+            <option value="mou">MOU (Nota Kesepahaman)</option>
+            <option value="pks">PKS (Perjanjian Kerja Sama)</option>
           </select>
         </label>
         <label id="unit-wrap" class="hidden">Unit surat<input name="unit" maxlength="60" list="unit-list" placeholder="mis. ASP"></label>

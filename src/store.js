@@ -683,6 +683,7 @@ class LetterStore {
     let items = this.letters.filter((l) => {
       if (filters.ruang && l.ruang !== filters.ruang) return false;
       if (filters.jenis && l.jenis !== filters.jenis) return false;
+      if (filters.kategori && (l.kategori || '') !== filters.kategori) return false;
       if (filters.sifat && l.sifat !== filters.sifat) return false;
       if (filters.status === 'belum') { if (l.status === 'selesai') return false; } else if (filters.status && l.status !== filters.status) return false;
       if (filters.dari && l.tanggal < filters.dari) return false;
@@ -1060,6 +1061,8 @@ function str(v, max = 500) {
   return v === undefined || v === null ? '' : String(v).trim().slice(0, max);
 }
 
+const KATEGORI = ['mou', 'pks'];
+
 function validate(input) {
   const meta = {
     jenis: str(input.jenis, 10).toLowerCase(),
@@ -1072,7 +1075,10 @@ function validate(input) {
     sifat: str(input.sifat, 20).toLowerCase() || 'biasa',
     keterangan: str(input.keterangan, 1000),
     tenggat: str(input.tenggat, 10),
+    // Jenis dokumen kerjasama: MOU (nota kesepahaman) atau PKS (perjanjian kerja sama).
+    kategori: str(input.kategori, 10).toLowerCase(),
   };
+  if (meta.kategori && !KATEGORI.includes(meta.kategori)) throw httpError(400, 'Jenis dokumen kerjasama harus MOU atau PKS');
   if (!JENIS.includes(meta.jenis)) throw httpError(400, 'Jenis surat harus "masuk" atau "keluar"');
   if (!DATE_RE.test(meta.tanggal)) throw httpError(400, 'Tanggal surat wajib diisi (format YYYY-MM-DD)');
   if (meta.tanggalDiterima && !DATE_RE.test(meta.tanggalDiterima)) throw httpError(400, 'Format tanggal diterima tidak valid');
