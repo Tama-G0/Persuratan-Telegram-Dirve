@@ -93,6 +93,10 @@
     $('#tabs-ks').classList.toggle('hidden', user.role !== 'admin_kerjasama');
     $('#tabs-ks').previousElementSibling.classList.toggle('hidden', user.role === 'admin_kerjasama');
     $('#thead-ks').classList.toggle('hidden', user.role !== 'admin_kerjasama');
+    // Admin Kerjasama: filter "sifat" diganti MOU/PKS.
+    $('#filter-sifat').classList.toggle('hidden', user.role === 'admin_kerjasama');
+    $('#filter-kategori').classList.toggle('hidden', user.role !== 'admin_kerjasama');
+    $('#filter-kategori').value = '';
     $('#thead-umum').classList.toggle('hidden', user.role === 'admin_kerjasama');
     const jam = new Date().getHours();
     const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
@@ -337,6 +341,7 @@
   const isKs = () => state.me && state.me.role === 'admin_kerjasama';
   function setKategori(k) {
     state.kategori = k;
+    $('#filter-kategori').value = k;
     $$('.tab[data-kategori]').forEach((x) => x.classList.toggle('active', x.dataset.kategori === k));
   }
   $$('.tab[data-kategori]').forEach((b) => b.addEventListener('click', () => { setKategori(b.dataset.kategori); reload(); }));
@@ -359,6 +364,9 @@
 
   let searchTimer;
   $('#filter-form').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(reload, 250); });
+  // Filter tanggal berada di sebelah Ekspor CSV (tetap bagian dari form filter).
+  $$('.toolbar-actions input[form=filter-form]').forEach((el) => el.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(reload, 250); }));
+  $('#filter-kategori').addEventListener('change', (e) => { setKategori(e.target.value); reload(); });
   $('#filter-form').addEventListener('submit', (e) => e.preventDefault());
   $('#filter-form').addEventListener('reset', (e) => { e.target.tenggat.value = ''; e.target.untukSaya.value = ''; e.target.konsep.value = ''; $$('.stat').forEach((x) => x.classList.remove('active')); setTimeout(reload, 0); });
   $('#export-btn').addEventListener('click', () => { window.location.href = `/api/letters/export.csv?${filterParams()}`; });
@@ -380,6 +388,7 @@
     $('#tenggat-label').textContent = ks ? 'Masa berlaku sampai' : 'Tenggat / batas tindak lanjut';
     $('#diterima-wrap').classList.toggle('hidden', !masuk);
     $('#kategori-wrap').classList.toggle('hidden', form.ruang.value !== 'kerjasama' && !isKs());
+    $('#sifat-wrap').classList.toggle('hidden', isKs());
     $('#auto-wrap').classList.toggle('hidden', masuk || !!state.editing);
     $('#konsep-wrap').classList.toggle('hidden', masuk || !!state.editing);
     if (masuk) { form.nomorOtomatis.checked = false; form.konsep.checked = false; }
@@ -409,8 +418,14 @@
     form.ruang.value = letter ? letter.ruang || 'umum' : state.ruang || 'umum';
     if (letter) {
       form.kategori.value = letter.kategori || '';
+      // Pilihan "Rahasia" sudah dihapus; hanya muncul untuk surat lama yang memang rahasia.
+      const rh = form.sifat.querySelector('option[value=rahasia]');
+      if (letter.sifat === 'rahasia' && !rh) form.sifat.insertAdjacentHTML('beforeend', '<option value="rahasia">Rahasia</option>');
+      if (letter.sifat !== 'rahasia' && rh) rh.remove();
       for (const k of ['jenis', 'sifat', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'keterangan', 'tenggat', 'status']) form[k].value = letter[k] || '';
     } else {
+      const rh = form.sifat.querySelector('option[value=rahasia]');
+      if (rh) rh.remove();
       form.jenis.value = state.jenis || 'masuk';
       form.kategori.value = isKs() ? state.kategori || '' : '';
       form.tanggal.value = today();

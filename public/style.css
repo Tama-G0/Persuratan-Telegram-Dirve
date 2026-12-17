@@ -99,7 +99,9 @@ button.stat { text-align: left; font: inherit; color: inherit; cursor: pointer; 
 button.stat:hover { border-color: #bcd6fa; }
 button.stat.active { border-color: var(--primary); box-shadow: 0 0 0 2px #dce9fb; }
 .stat.warn .stat-value { color: #b26a00; }
-.filters { grid-template-columns: 1fr 140px 140px auto auto auto; }
+.filters { grid-template-columns: 1fr 160px 160px auto; }
+.toolbar-actions { align-items: center; flex-wrap: wrap; }
+.toolbar-actions .inline input { width: 150px; }
 .badge.st-baru { background: #e8f1fd; color: var(--primary); }
 .badge.st-diproses { background: #fff4e5; color: #b26a00; }
 .badge.st-selesai { background: #e5f6ef; color: var(--masuk); }

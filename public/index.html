@@ -129,18 +129,24 @@
             <button class="tab" data-kategori="pks">PKS</button>
           </div>
           <div class="toolbar-actions">
+            <label class="inline">Dari <input name="dari" type="date" form="filter-form"></label>
+            <label class="inline">Sampai <input name="sampai" type="date" form="filter-form"></label>
             <button id="export-btn" class="btn ghost">Ekspor CSV</button>
             <button id="add-btn" class="btn primary" data-perm="tulis">+ Tambah Surat</button>
           </div>
         </div>
         <form id="filter-form" class="filters">
           <input name="q" type="search" placeholder="Cari nomor, perihal, pengirim/tujuan, nama, disposisi…">
-          <select name="sifat">
+          <select name="sifat" id="filter-sifat">
             <option value="">Semua sifat</option>
             <option value="biasa">Biasa</option>
             <option value="penting">Penting</option>
             <option value="segera">Segera</option>
-            <option value="rahasia">Rahasia</option>
+          </select>
+          <select id="filter-kategori" class="hidden" aria-label="Jenis dokumen">
+            <option value="">Semua MOU/PKS</option>
+            <option value="mou">MOU</option>
+            <option value="pks">PKS</option>
           </select>
           <select name="status">
             <option value="">Semua status</option>
@@ -149,8 +155,6 @@
             <option value="diproses">Diproses</option>
             <option value="selesai">Selesai</option>
           </select>
-          <label class="inline">Dari <input name="dari" type="date"></label>
-          <label class="inline">Sampai <input name="sampai" type="date"></label>
           <input type="hidden" name="tenggat">
           <input type="hidden" name="untukSaya"><input type="hidden" name="konsep">
           <button type="reset" class="btn ghost">Reset</button>
@@ -246,12 +250,11 @@
             <option value="kerjasama">Ruang Kerjasama</option>
           </select>
         </label>
-        <label>Sifat
+        <label id="sifat-wrap">Sifat
           <select name="sifat">
             <option value="biasa">Biasa</option>
             <option value="penting">Penting</option>
             <option value="segera">Segera</option>
-            <option value="rahasia">Rahasia</option>
           </select>
         </label>
         <label>Tanggal surat<input name="tanggal" type="date" required></label>
