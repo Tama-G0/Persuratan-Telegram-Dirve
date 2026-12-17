@@ -113,3 +113,27 @@ test('surat kerjasama bisa ditandai MOU/PKS dan difilter per jenis dokumen', asy
   const r = await req('/api/letters', { method: 'POST', body: form({ perihal: 'x', kategori: 'lain' }) }, 'ksama');
   assert.strictEqual(r.status, 400);
 });
+
+test('petugas bagian (Kepegawaian/Kemahasiswaan/Akademik) tidak melihat surat prodi; filter nama', async () => {
+  for (const [u, bagian] of [['kpg', 'kepegawaian'], ['mhs', 'kemahasiswaan'], ['akd', 'akademik']]) {
+    await store.addUser({ username: u, nama: `Bagian ${u}`, role: 'staf', bagian, password: 'rahasia123' });
+    const r = await req('/api/login', json('POST', { username: u, password: 'rahasia123' }), null);
+    cookies[u] = r.headers.get('set-cookie').split(';')[0];
+  }
+  const prodi = await add('asp', { perihal: 'Surat prodi khusus' });
+  const umum = await add('umum', { perihal: 'Surat umum bagian' });
+  for (const u of ['kpg', 'mhs', 'akd']) {
+    const list = await ids(u);
+    assert.ok(!list.includes(prodi.id), `${u} tidak melihat surat prodi`);
+    assert.ok(list.includes(umum.id), `${u} melihat surat umum`);
+  }
+  assert.ok((await ids('staf1')).includes(prodi.id), 'staf biasa tetap melihat');
+  await req(`/api/letters/${prodi.id}/disposisi`, json('POST', { kepadaUser: 'mhs', instruksi: 'Tindak lanjuti' }), 'admin');
+  assert.ok((await ids('mhs')).includes(prodi.id));
+  const me = async (u) => (await (await req('/api/me', {}, u)).json());
+  assert.strictEqual((await me('kpg')).petugasCuti, true);
+  assert.strictEqual((await me('mhs')).petugasCuti, false);
+  assert.strictEqual((await me('akd')).user.bagian, 'akademik');
+  const byAsp = await ids('admin', '?pencatat=ASP');
+  assert.ok(byAsp.includes(prodi.id) && !byAsp.includes(umum.id));
+});

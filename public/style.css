@@ -99,7 +99,7 @@ button.stat { text-align: left; font: inherit; color: inherit; cursor: pointer; 
 button.stat:hover { border-color: #bcd6fa; }
 button.stat.active { border-color: var(--primary); box-shadow: 0 0 0 2px #dce9fb; }
 .stat.warn .stat-value { color: #b26a00; }
-.filters { grid-template-columns: 1fr 160px 160px auto; }
+.filters { grid-template-columns: 1fr 150px 170px 150px auto; }
 .toolbar-actions { align-items: center; flex-wrap: wrap; }
 .toolbar-actions .inline input { width: 150px; }
 .badge.st-baru { background: #e8f1fd; color: var(--primary); }
@@ -334,3 +334,4 @@ tr.is-batal td .no { text-decoration: line-through; }
 .user-form .check { margin: 0; white-space: nowrap; }
 #users-body td.c { text-align: center; }
 @media (max-width: 1000px) { .user-form { grid-template-columns: 1fr 1fr; } }
+#users-body select[data-f=bagian] { min-width: 135px; }

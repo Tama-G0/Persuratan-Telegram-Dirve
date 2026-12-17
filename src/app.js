@@ -223,8 +223,8 @@ function createApp({ store, config, backupFetch }) {
   });
 
   const filtersOf = (req) => {
-    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori } = req.query;
-    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, ruang: scopeOf(req) };
+    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat } = req.query;
+    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat, ruang: scopeOf(req) };
   };
 
   const visibleList = (req) => store.list(filtersOf(req)).filter((l) => canSeeLetter(req.user, l)
@@ -378,8 +378,8 @@ function createApp({ store, config, backupFetch }) {
   });
   api.post('/users', allow('kelola'), async (req, res) => res.status(201).json(await store.addUser(req.body || {}, req.user)));
   api.put('/users/:username', allow('kelola'), async (req, res) => {
-    const { nama, role, password, unit, kepegawaian, telegramId } = req.body || {};
-    res.json(await store.updateUser(req.params.username, { nama, role, password, unit, kepegawaian, telegramId }, req.user));
+    const { nama, role, password, unit, kepegawaian, bagian, telegramId } = req.body || {};
+    res.json(await store.updateUser(req.params.username, { nama, role, password, unit, kepegawaian, bagian, telegramId }, req.user));
   });
   api.delete('/users/:username', allow('kelola'), async (req, res) => {
     if (req.params.username.toLowerCase() === req.user.username.toLowerCase()) return res.status(400).json({ error: 'Tidak bisa menghapus akun sendiri' });

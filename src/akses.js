@@ -10,6 +10,14 @@
 const ruangAkses = (role) => (role === 'superadmin' ? null : role === 'admin_kerjasama' ? 'kerjasama' : 'umum');
 
 const lc = (s) => String(s || '').trim().toLowerCase();
+/** Bagian (petugas) yang bisa ditandai per akun. */
+const BAGIAN = ['kepegawaian', 'kemahasiswaan', 'akademik'];
+const bagianOf = (u) => (u && BAGIAN.includes(u.bagian) ? u.bagian : u && u.kepegawaian ? 'kepegawaian' : '');
+// Mencari data pengguna (dipasang oleh LetterStore) untuk mengetahui peran pencatat surat.
+let userLookup = () => null;
+function setUserLookup(fn) { userLookup = typeof fn === 'function' ? fn : () => null; }
+/** Surat yang dicatat Admin Prodi. */
+const isSuratProdi = (l) => { const c = userLookup(l.createdBy); return !!c && c.role === 'admin_prodi'; };
 const PENGELOLA = ['superadmin', 'admin'];
 
 function isPencatat(u, l) { return !!u && lc(l.createdBy) === lc(u.username); }
@@ -30,6 +38,9 @@ function canSeeLetter(u, l) {
   const terkait = isPencatat(u, l) || disposisiUntuk(u, l).length > 0;
   if (l.sifat === 'rahasia' && !['admin', 'pimpinan', 'admin_kerjasama'].includes(u.role) && !terkait) return false;
   if (u.role === 'admin_prodi' && !terkait && !(u.unit && lc(l.unit) === lc(u.unit))) return false;
+  // Petugas bagian (Kepegawaian, Kemahasiswaan, Akademik) tidak melihat surat-surat prodi,
+  // kecuali yang ia catat atau didisposisikan kepadanya.
+  if (bagianOf(u) && !['admin', 'pimpinan'].includes(u.role) && !terkait && isSuratProdi(l)) return false;
   return true;
 }
 
@@ -56,7 +67,7 @@ function canApproveKonsep(u, l) {
 
 /** Petugas kepegawaian: melihat semua cuti dan mengisi catatan cuti. */
 function isPetugasCuti(u) {
-  return !!u && (PENGELOLA.includes(u.role) || !!u.kepegawaian);
+  return !!u && (PENGELOLA.includes(u.role) || bagianOf(u) === 'kepegawaian');
 }
 
 /** Boleh memberi pertimbangan atasan / keputusan pejabat untuk cuti ini? */
@@ -73,4 +84,4 @@ function canSeeCuti(u, c, settings) {
   return lc(c.pemohon) === lc(u.username) || isPetugasCuti(u) || canDecideCuti(u, c, 'atasan', settings) || canDecideCuti(u, c, 'pejabat', settings);
 }
 
-module.exports = { ruangAkses, canApproveKonsep, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };
+module.exports = { BAGIAN, bagianOf, setUserLookup, isSuratProdi, ruangAkses, canApproveKonsep, canSeeLetter, canEditLetter, canDeleteLetter, disposisiUntuk, isPencatat, isPetugasCuti, canDecideCuti, canSeeCuti };

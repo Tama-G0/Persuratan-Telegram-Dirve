@@ -11,7 +11,7 @@ const STATUS = ['baru', 'diproses', 'selesai'];
 const ROLES = ['superadmin', 'admin', 'admin_umum', 'admin_prodi', 'admin_kerjasama', 'staf', 'pimpinan', 'pegawai'];
 const RANK = { superadmin: 3, admin: 2, admin_umum: 1, admin_prodi: 1, admin_kerjasama: 1, staf: 1, pimpinan: 1, pegawai: 0 };
 const RUANG = ['umum', 'kerjasama'];
-const { ruangAkses } = require('./akses');
+const { ruangAkses, BAGIAN, bagianOf } = require('./akses');
 const { installCuti, normalizeCuti, CUTI_SETTINGS } = require('./cuti');
 const { installAlur, isKonsep } = require('./alur');
 const MAX_ACTIVITY = 2000;
@@ -110,6 +110,7 @@ class LetterStore {
     this._syncChain = Promise.resolve();
     this._dirty = false;
     this.lastSync = { at: null, ok: null, error: null };
+    require('./akses').setUserLookup((name) => this.getUser(name));
   }
 
   // ---------- muat, gabung & sinkron ----------
@@ -408,7 +409,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: !!u.kepegawaian, telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', telegramId: u.telegramId ? String(u.telegramId) : '', profil: u.profil || null } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: bagianOf(u) === 'kepegawaian', bagian: bagianOf(u), telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', telegramId: u.telegramId ? String(u.telegramId) : '', profil: u.profil || null } : null;
   }
 
   checkLogin(username, password) {
@@ -505,7 +506,7 @@ class LetterStore {
     return this.activeUsers().filter((x) => x.role === 'superadmin').length;
   }
 
-  addUser({ username, nama, role, password, unit, kepegawaian }, actor = null) {
+  addUser({ username, nama, role, password, unit, kepegawaian, bagian }, actor = null) {
     username = str(username, 40);
     if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw httpError(400, 'Username 3–40 karakter: huruf, angka, titik, garis bawah, atau strip');
     if (!ROLES.includes(role)) throw httpError(400, 'Peran tidak valid');
@@ -513,14 +514,15 @@ class LetterStore {
     this._assertCanManage(actor, null, role);
     return this.mutate(() => {
       if (this.getUser(username)) throw httpError(400, 'Username sudah dipakai');
-      const u = { username, nama: str(nama, 100) || username, role, unit: str(unit, 60), kepegawaian: !!kepegawaian && kepegawaian !== 'false', ...hashPassword(password), createdAt: now(), updatedAt: now() };
+      const bg = BAGIAN.includes(bagian) ? bagian : (!!kepegawaian && kepegawaian !== 'false' ? 'kepegawaian' : '');
+      const u = { username, nama: str(nama, 100) || username, role, unit: str(unit, 60), bagian: bg, kepegawaian: bg === 'kepegawaian', ...hashPassword(password), createdAt: now(), updatedAt: now() };
       this.users[username.toLowerCase()] = u;
       this._log(actor && actor.username, 'pengguna ditambah', `${username} (${role})`);
       return this.publicUser(u);
     });
   }
 
-  updateUser(username, { nama, role, password, unit, kepegawaian, telegramId }, actor = null) {
+  updateUser(username, { nama, role, password, unit, kepegawaian, bagian, telegramId }, actor = null) {
     return this.mutate(() => {
       const u = this.getUser(username);
       if (!u) throw httpError(404, 'Pengguna tidak ditemukan');
@@ -535,12 +537,19 @@ class LetterStore {
         u.sesi = (u.sesi || 0) + 1;
       }
       if (nama !== undefined && (str(nama, 100) || u.username) !== u.nama) { u.nama = str(nama, 100) || u.username; changes.push('nama'); }
-      if (unit !== undefined || kepegawaian !== undefined) {
+      if (bagian === undefined && kepegawaian !== undefined) {
+        // Formulir lama: centang Kepegawaian.
+        const kp = !!kepegawaian && kepegawaian !== 'false';
+        bagian = kp ? 'kepegawaian' : bagianOf(u) === 'kepegawaian' ? '' : bagianOf(u);
+      }
+      if (unit !== undefined || bagian !== undefined) {
         // Unit dan tugas kepegawaian menentukan akses, jadi hanya bisa diubah pengelola pengguna.
         if (self) this._assertCanManage(actor, null, null);
         if (unit !== undefined && str(unit, 60) !== (u.unit || '')) { u.unit = str(unit, 60); changes.push(`unit ${u.unit || '-'}`); }
-        const kp = !!kepegawaian && kepegawaian !== 'false';
-        if (kepegawaian !== undefined && kp !== !!u.kepegawaian) { u.kepegawaian = kp; changes.push(kp ? 'jadi petugas kepegawaian' : 'bukan petugas kepegawaian'); }
+        if (bagian !== undefined) {
+          const bg = BAGIAN.includes(bagian) ? bagian : '';
+          if (bg !== bagianOf(u)) { u.bagian = bg; u.kepegawaian = bg === 'kepegawaian'; changes.push(bg ? `bagian ${bg}` : 'tanpa bagian'); }
+        }
       }
       if (telegramId !== undefined) {
         // ID chat Telegram pribadi (angka) untuk notifikasi; kosong = diputus.
@@ -684,6 +693,7 @@ class LetterStore {
       if (filters.ruang && l.ruang !== filters.ruang) return false;
       if (filters.jenis && l.jenis !== filters.jenis) return false;
       if (filters.kategori && (l.kategori || '') !== filters.kategori) return false;
+      if (filters.pencatat && String(l.createdBy || '').toLowerCase() !== String(filters.pencatat).toLowerCase()) return false;
       if (filters.sifat && l.sifat !== filters.sifat) return false;
       if (filters.status === 'belum') { if (l.status === 'selesai') return false; } else if (filters.status && l.status !== filters.status) return false;
       if (filters.dari && l.tanggal < filters.dari) return false;

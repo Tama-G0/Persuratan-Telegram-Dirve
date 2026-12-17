@@ -197,11 +197,24 @@
   async function loadLetters() {
     const { items } = await api(`/letters?${filterParams()}`);
     state.items = items;
+    isiFilterNama(items);
     renderTable();
     if (state.current && $('#detail-dialog').open) {
       const fresh = items.find((x) => x.id === state.current.id);
       if (fresh && fresh.updatedAt !== state.current.updatedAt) renderDetail(fresh);
     }
+  }
+
+  // Pilihan filter Nama: pencatat surat yang terlihat oleh pengguna ini.
+  function isiFilterNama(items) {
+    const sel = $('#filter-nama');
+    const now = sel.value;
+    state.namaPencatat = state.namaPencatat || new Map();
+    if (!now) state.namaPencatat.clear();
+    for (const l of items) if (l.createdBy) state.namaPencatat.set(l.createdBy.toLowerCase(), l.pencatat || l.createdBy);
+    const opts = [...state.namaPencatat.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    sel.innerHTML = '<option value="">Semua nama</option>' + opts.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+    sel.value = now;
   }
 
   async function loadStats() {
@@ -739,7 +752,7 @@
         <td><input data-f="nama" value="${esc(u.nama)}"></td>
         <td><select data-f="role" ${locked(u) ? 'disabled' : ''}>${roleOptions(u.role)}</select></td>
         <td><input data-f="unit" value="${esc(u.unit || '')}" placeholder="-" list="unit-list" maxlength="60" ${locked(u) ? 'disabled' : ''}></td>
-        <td class="c"><input type="checkbox" data-f="kepegawaian" ${u.kepegawaian ? 'checked' : ''} ${locked(u) ? 'disabled' : ''} title="Petugas kepegawaian"></td>
+        <td><select data-f="bagian" ${locked(u) ? 'disabled' : ''}>${[['', '-'], ['kepegawaian', 'Kepegawaian'], ['kemahasiswaan', 'Kemahasiswaan'], ['akademik', 'Akademik']].map(([v, t]) => `<option value="${v}" ${(u.bagian || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
         <td><input data-f="telegramId" value="${esc(u.telegramId || '')}" placeholder="-" inputmode="numeric" maxlength="15" size="11" title="${esc(u.telegram ? `Terhubung: ${u.telegram}` : 'ID chat Telegram untuk notifikasi; kosongkan untuk memutus')}" ${locked(u) ? 'disabled' : ''}></td>
         <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'kosongkan bila tetap'}" autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
         <td class="right">${locked(u) ? '<span class="muted">🔒 hanya Super Admin</span>' : `<button class="btn ghost small" data-save>Simpan</button>

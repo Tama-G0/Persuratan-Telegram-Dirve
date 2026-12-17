@@ -143,6 +143,9 @@
             <option value="penting">Penting</option>
             <option value="segera">Segera</option>
           </select>
+          <select name="pencatat" id="filter-nama" aria-label="Nama pencatat">
+            <option value="">Semua nama</option>
+          </select>
           <select id="filter-kategori" class="hidden" aria-label="Jenis dokumen">
             <option value="">Semua MOU/PKS</option>
             <option value="mou">MOU</option>
@@ -356,9 +359,9 @@
   <dialog id="users-dialog" class="wide">
     <div class="dialog-body">
       <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
-      <p class="muted small-note"><b>Super Admin</b>: semua surat, log, cadangan. <b>Admin</b>: semua surat umum, pengguna, pengaturan, hapus surat. <b>Admin Umum / Staf</b>: melihat surat umum, mencatat, dan hanya mengubah surat yang ia catat. <b>Admin Prodi</b>: hanya surat unitnya (isi kolom Unit, mis. ASP/TI), surat yang ia catat, dan yang didisposisikan kepadanya. <b>Admin Kerjasama</b>: hanya ruang Kerjasama. <b>Pimpinan</b>: melihat, mengubah status, disposisi, memutuskan cuti. <b>Pegawai</b>: hanya cuti. Surat <b>Rahasia</b> hanya untuk Pimpinan, Admin, pencatat, dan penerima disposisi. Centang <b>Kepegawaian</b> untuk petugas yang mengelola semua cuti.</p>
+      <p class="muted small-note"><b>Super Admin</b>: semua surat, log, cadangan. <b>Admin</b>: semua surat umum, pengguna, pengaturan, hapus surat. <b>Admin Umum / Staf</b>: melihat surat umum, mencatat, dan hanya mengubah surat yang ia catat. <b>Admin Prodi</b>: hanya surat unitnya (isi kolom Unit, mis. ASP/TI), surat yang ia catat, dan yang didisposisikan kepadanya. <b>Admin Kerjasama</b>: hanya ruang Kerjasama. <b>Pimpinan</b>: melihat, mengubah status, disposisi, memutuskan cuti. <b>Pegawai</b>: hanya cuti. Surat <b>Rahasia</b> hanya untuk Pimpinan, Admin, pencatat, dan penerima disposisi. Kolom <b>Bagian</b>: <b>Kepegawaian</b> mengelola semua cuti; petugas <b>Kepegawaian, Kemahasiswaan, Akademik</b> tidak melihat surat-surat yang dicatat Admin Prodi (kecuali didisposisikan kepadanya).</p>
       <table>
-        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Kepegawaian</th><th>ID Telegram</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
+        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Bagian</th><th>ID Telegram</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
         <tbody id="users-body"></tbody>
       </table>
       <h3>Tambah pengguna</h3>
@@ -367,7 +370,7 @@
         <input name="nama" placeholder="Nama lengkap">
         <select name="role"></select>
         <input name="unit" placeholder="Unit (mis. ASP)" maxlength="60" list="unit-list">
-        <label class="check" title="Petugas kepegawaian: melihat semua cuti"><input type="checkbox" name="kepegawaian" value="true"> Kepegawaian</label>
+        <select name="bagian" title="Bagian petugas"><option value="">- Bagian -</option><option value="kepegawaian">Kepegawaian</option><option value="kemahasiswaan">Kemahasiswaan</option><option value="akademik">Akademik</option></select>
         <input name="password" type="password" placeholder="password (min. 6)" minlength="6" required autocomplete="new-password">
         <button class="btn primary" type="submit">Tambah</button>
       </form>
