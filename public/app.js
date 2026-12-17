@@ -75,6 +75,9 @@
     $('#app-view').classList.remove('hidden');
     $('#user-name').textContent = user.nama || user.username;
     $('#user-role').textContent = ROLE_LABEL[user.role] || user.role;
+    $('#side-user-name').textContent = user.nama || user.username;
+    $('#side-user-role').textContent = ROLE_LABEL[user.role] || user.role;
+    $('#side-avatar').textContent = String(user.nama || user.username).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     $('#user-role').className = `badge role${user.role === 'superadmin' ? ' super' : user.role === 'admin_kerjasama' ? ' ks' : ''}`;
     $$('[data-perm]').forEach((el) => el.classList.toggle('hidden', !can(el.dataset.perm)));
     $('#side-ruang').classList.toggle('hidden', !isSuper());
@@ -129,7 +132,9 @@
     i.type = i.type === 'password' ? 'text' : 'password';
     $('#pw-toggle').textContent = i.type === 'password' ? 'LIHAT' : 'SEMBUNYI';
   });
-  $('#logout-btn').addEventListener('click', async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); });
+  const keluar = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); };
+  $('#logout-btn').addEventListener('click', keluar);
+  $('#logout-top').addEventListener('click', () => { if (confirm('Keluar dari akun ini?')) keluar(); });
 
   async function loadSettings() {
     const before = state.settings.updatedAt;
