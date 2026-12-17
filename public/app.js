@@ -92,6 +92,8 @@
     $$('.tab[data-kategori]').forEach((x) => x.classList.toggle('active', x.dataset.kategori === ''));
     $('#tabs-ks').classList.toggle('hidden', user.role !== 'admin_kerjasama');
     $('#tabs-ks').previousElementSibling.classList.toggle('hidden', user.role === 'admin_kerjasama');
+    $('#thead-ks').classList.toggle('hidden', user.role !== 'admin_kerjasama');
+    $('#thead-umum').classList.toggle('hidden', user.role === 'admin_kerjasama');
     const jam = new Date().getHours();
     const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
     $('#hero-greet').textContent = `${sapa}, ${user.nama || user.username} 👋`;
@@ -230,7 +232,16 @@
     state.statsTimer = setTimeout(() => { if (state.me) loadStats().catch(() => {}); }, s.pendingSync ? 3000 : 15000);
   }
 
+  // Surat kerjasama (MOU/PKS): tenggat berarti masa berlaku dokumen.
+  const isKsLetter = (l) => l.ruang === 'kerjasama';
   function dueLabel(l) {
+    if (isKsLetter(l)) {
+      if (!l.tenggat) return '';
+      const t = today();
+      if (l.tenggat < t) return `<div class="due late">⚠ Masa berlaku habis ${esc(fmtDate(l.tenggat))}</div>`;
+      if (l.tenggat <= addDays(t, 30)) return `<div class="due soon">⏰ Masa berlaku s/d ${esc(fmtDate(l.tenggat))}</div>`;
+      return `<div class="sub">Masa berlaku s/d ${esc(fmtDate(l.tenggat))}</div>`;
+    }
     if (!l.tenggat || l.status === 'selesai') return '';
     const t = today();
     if (l.tenggat < t) return `<div class="due late">⚠ Lewat tenggat ${esc(fmtDate(l.tenggat))}</div>`;
@@ -286,7 +297,14 @@
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     state.page = Math.min(Math.max(1, state.page || 1), pages);
     const shown = state.items.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
-    $('#letters-body').innerHTML = shown.map((l) => `
+    $('#letters-body').innerHTML = isKs() ? shown.map((l) => `
+      <tr data-id="${esc(l.id)}" class="${l.batal ? 'is-batal' : ''}">
+        <td class="col-no"><b class="no">${esc(l.no ?? (l.persetujuan ? '–' : l.agenda))}</b>${l.batal ? '<div><span class="badge batal">Batal</span></div>' : ''}${konsepBadge(l)}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
+        <td>${l.kategori ? `<span class="badge ks">${esc(KATEGORI_LABEL[l.kategori] || l.kategori)}</span>` : '<span class="muted">-</span>'}</td>
+        <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
+        <td>${esc(l.pihak)}</td>
+        <td>${esc(l.perihal)}<div class="sub">${l.files.length > 1 ? `📎 ${l.files.length} berkas` : ''}${l.disposisi.length ? ` · ➡ ${l.disposisi.length} disposisi` : ''}</div>${dueLabel(l)}</td>
+      </tr>`).join('') : shown.map((l) => `
       <tr data-id="${esc(l.id)}" class="${l.batal ? 'is-batal' : ''}">
         <td class="col-no"><b class="no">${esc(l.no ?? (l.persetujuan ? '–' : l.agenda))}</b>${l.batal ? '<div><span class="badge batal">Batal</span></div>' : ''}${konsepBadge(l)}${isSuper() && l.ruang === 'kerjasama' ? '<div><span class="badge ks">Kerjasama</span></div>' : ''}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
         <td><span class="badge ${esc(l.jenis)}">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}</span>${l.kategori ? `<div><span class="badge ks">${esc(KATEGORI_LABEL[l.kategori] || l.kategori)}</span></div>` : ''}</td>
@@ -357,7 +375,9 @@
   }
   function syncFormLabels() {
     const masuk = form.jenis.value === 'masuk';
-    $('#pihak-label').textContent = masuk ? 'Pengirim' : 'Tujuan / penerima';
+    const ks = form.ruang.value === 'kerjasama' || isKs();
+    $('#pihak-label').textContent = ks ? 'Mitra kerjasama' : masuk ? 'Pengirim' : 'Tujuan / penerima';
+    $('#tenggat-label').textContent = ks ? 'Masa berlaku sampai' : 'Tenggat / batas tindak lanjut';
     $('#diterima-wrap').classList.toggle('hidden', !masuk);
     $('#kategori-wrap').classList.toggle('hidden', form.ruang.value !== 'kerjasama' && !isKs());
     $('#auto-wrap').classList.toggle('hidden', masuk || !!state.editing);
@@ -452,11 +472,11 @@
       : esc(l.status);
     const rows = [
       ['No. urut', isKonsep(l) ? '<span class="muted">terbit setelah konsep disetujui</span>' : esc(`${l.no ?? l.agenda}${l.tahun ? ` / ${l.tahun}` : ''}`)], ['Nomor surat', esc(l.nomor)], ['Tanggal surat', esc(fmtDate(l.tanggal))],
-      ...(l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
+      ...(isKsLetter(l) ? [['Mitra kerjasama', esc(l.pihak)]] : l.jenis === 'masuk' ? [['Pengirim', esc(l.pihak)], ['Tanggal diterima', esc(fmtDate(l.tanggalDiterima))]] : [['Tujuan', esc(l.pihak)]]),
       ...(l.kategori || l.ruang === 'kerjasama' ? [['Jenis dokumen', esc(KATEGORI_LABEL[l.kategori] || '-')]] : []),
       ['Perihal', esc(l.perihal)], ['Klasifikasi', esc(l.klasifikasi || '-')], ['Sifat', esc(l.sifat)],
       ...(isSuper() ? [['Ruang', l.ruang === 'kerjasama' ? '<span class="badge ks">Ruang Kerjasama</span>' : 'Ruang Umum']] : []),
-      ['Status', statusCtl], ['Tenggat', `${esc(fmtDate(l.tenggat))}${dueLabel(l)}`],
+      ['Status', statusCtl], [isKsLetter(l) ? 'Masa berlaku sampai' : 'Tenggat', `${esc(fmtDate(l.tenggat))}${dueLabel(l)}`],
       ['Keterangan', esc(l.keterangan || '-')],
       ['Dicatat oleh', esc(l.pencatat || l.createdBy || '-')],
     ];

@@ -158,7 +158,16 @@
 
         <div class="table-wrap">
           <table>
-            <thead>
+            <thead id="thead-ks" class="hidden">
+              <tr>
+                <th class="col-no">No</th>
+                <th>Jenis (MOU/PKS)</th>
+                <th>Nomor &amp; Tanggal MOU/PKS</th>
+                <th>Mitra Kerjasama</th>
+                <th>Perihal MOU/PKS</th>
+              </tr>
+            </thead>
+            <thead id="thead-umum">
               <tr>
                 <th class="col-no">No</th>
                 <th>Jenis</th>
@@ -255,7 +264,7 @@
         <label><span id="pihak-label">Pengirim</span><input name="pihak" required maxlength="200"></label>
         <label id="diterima-wrap">Tanggal diterima<input name="tanggalDiterima" type="date"></label>
         <label class="full">Perihal<input name="perihal" required maxlength="300"></label>
-        <label>Tenggat / batas tindak lanjut<input name="tenggat" type="date"></label>
+        <label><span id="tenggat-label">Tenggat / batas tindak lanjut</span><input name="tenggat" type="date"></label>
         <label id="status-wrap">Status
           <select name="status">
             <option value="baru">Baru</option>
