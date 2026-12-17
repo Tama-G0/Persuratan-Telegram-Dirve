@@ -335,3 +335,23 @@ tr.is-batal td .no { text-decoration: line-through; }
 #users-body td.c { text-align: center; }
 @media (max-width: 1000px) { .user-form { grid-template-columns: 1fr 1fr; } }
 #users-body select[data-f=bagian] { min-width: 135px; }
+
+/* ---- v2: kartu statistik selalu satu baris, menyesuaikan lebar layar ---- */
+.hero .stats { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; gap: clamp(8px, 1vw, 14px); }
+.hero .stat {
+  position: relative; overflow: hidden; min-width: 0;
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "value ico" "label label";
+  row-gap: 6px; align-items: start; padding: clamp(10px, 1.1vw, 16px) clamp(10px, 1.2vw, 18px) clamp(12px, 1.2vw, 16px);
+  border-radius: 16px; --accent: #2a7ae2;
+}
+.hero .stat::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--accent); opacity: .85; }
+.hero .stat-value { grid-area: value; font-size: clamp(20px, 2vw, 30px); font-weight: 800; line-height: 1; letter-spacing: -.5px; }
+.hero .stat-ico { grid-area: ico; grid-row: auto; width: clamp(28px, 2.4vw, 38px); height: clamp(28px, 2.4vw, 38px); border-radius: 10px; font-size: clamp(14px, 1.2vw, 18px); }
+.hero .stat-label { grid-area: label; font-size: clamp(11px, .85vw, 13px); font-weight: 600; color: #5b6b86; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero .stat.c-total { --accent: #3b82f6; } .hero .stat.c-masuk { --accent: #22c55e; } .hero .stat.c-keluar { --accent: #8b5cf6; } .hero .stat.c-belum { --accent: #0ea5e9; }
+.hero .stat.c-untuk { --accent: #ec4899; } .hero .stat.c-setuju { --accent: #16a34a; } .hero .stat.c-tenggat { --accent: #f97316; }
+/* Layar sempit: tetap satu baris, bisa digeser ke samping. */
+@media (max-width: 900px) {
+  .hero .stats { grid-auto-columns: minmax(128px, 1fr); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; }
+  .hero .stat { scroll-snap-align: start; }
+}
