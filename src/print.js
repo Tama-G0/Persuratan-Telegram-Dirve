@@ -120,6 +120,7 @@ function masaKerja(v) {
 }
 
 function renderCuti({ cuti: c, settings: s }) {
+  const idLabel = c.jenisId === 'NUP' ? 'NUP' : 'NIP';
   const v = (on) => (on ? '&#10003;' : '');
   const cap = (x) => `${x[0].toUpperCase()}${x.slice(1)}`;
   const satuan = ['hari', 'bulan', 'tahun'].map((x) => (x === c.satuan ? cap(x) : `<s>${cap(x)}</s>`)).join('/');
@@ -168,7 +169,7 @@ function renderCuti({ cuti: c, settings: s }) {
   <table class="f">
     <colgroup><col style="width:16%"><col style="width:39%"><col style="width:15%"><col style="width:30%"></colgroup>
     <tr><td colspan="4" class="sec">I.&nbsp;&nbsp; DATA PEGAWAI</td></tr>
-    <tr><td>Nama</td><td>${esc(c.nama)}</td><td>NIP</td><td class="c">${esc(c.nip)}</td></tr>
+    <tr><td>Nama</td><td>${esc(c.nama)}</td><td>${idLabel}</td><td class="c">${esc(c.nip)}</td></tr>
     <tr><td>Jabatan</td><td>${esc(c.jabatan)}</td><td>Masa Kerja</td><td class="c">${esc(masaKerja(c.masaKerja))}</td></tr>
     <tr><td>Unit Kerja</td><td colspan="3">${esc(c.unitKerja)}</td></tr>
   </table>
@@ -199,7 +200,7 @@ function renderCuti({ cuti: c, settings: s }) {
   <table class="f">
     <colgroup><col style="width:38%"><col style="width:20%"><col style="width:42%"></colgroup>
     <tr><td colspan="3" class="sec">VI.&nbsp;&nbsp; ALAMAT SELAMA MENJALANKAN CUTI</td></tr>
-    <tr><td class="c">Alamat Lengkap</td><td class="c">Telpon</td><td rowspan="2" class="ttd-cell top">Hormat Saya,<div class="space"></div><u>(${esc(c.nama)})</u><br>NIP ${esc(c.nip)}</td></tr>
+    <tr><td class="c">Alamat Lengkap</td><td class="c">Telpon</td><td rowspan="2" class="ttd-cell top">Hormat Saya,<div class="space"></div><u>(${esc(c.nama)})</u><br>${idLabel} ${esc(c.nip)}</td></tr>
     <tr class="alamat"><td>${esc(c.alamat)}</td><td>${esc(c.telepon)}</td></tr>
   </table>
 
@@ -238,15 +239,19 @@ function renderCuti({ cuti: c, settings: s }) {
   .chk { text-align: center; font-size: 11pt; }
   .row-chk td { height: 15pt; }
   .al { font-size: 8.5pt; text-align: left; }
-  td.noline { border-bottom: 0.8pt solid #000; }
+  table.f td.noline { border: 0; }
   td.ttd-cell { text-align: center; vertical-align: bottom; padding: 3pt 4pt; }
   td.ttd-cell.top { vertical-align: top; }
-  td.ttd-cell .space { height: 30pt; }
-  .row-ttd td { height: 54pt; }
+  td.ttd-cell .space { height: 26pt; }
+  .row-ttd td { height: 46pt; }
+  table.f.kep { margin-bottom: 5pt; }
   tr.alamat td { height: 40pt; vertical-align: top; }
-  .catatan { font-size: 8.5pt; margin: 2pt 0 0 4mm; }
+  .catatan { font-size: 8.5pt; line-height: 1.2; margin: 1pt 0 0 6mm; }
+  .catatan > b { text-decoration: underline; }
   table.nb { width: 100%; border-collapse: collapse; }
-  table.nb td { border: 0; padding: 0; font-size: 8.5pt; }
+  table.nb { width: auto; }
+  table.nb td { border: 0; padding: 0; font-size: 8.5pt; line-height: 1.2; vertical-align: top; }
+  table.nb td:first-child { width: 16mm; white-space: nowrap; }
   @media print {
     html { background: #fff; }
     body { padding: 0; }

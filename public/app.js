@@ -1512,6 +1512,7 @@
     $('#cuti-save').textContent = c ? 'Simpan' : 'Ajukan';
     $('#cuti-file-wrap').classList.toggle('hidden', !!c);
     const src = c || { ...(state.me.profil || {}), nama: (state.me.profil && state.me.profil.nama) || state.me.nama, tanggalSurat: today(), satuan: 'hari' };
+    cform.jenisId.value = (c ? c.jenisId : state.me.profil && state.me.profil.jenisId) || 'NIP';
     for (const k of ['nama', 'nip', 'jabatan', 'masaKerja', 'unitKerja', 'alasan', 'mulai', 'selesai', 'lama', 'satuan', 'alamat', 'telepon', 'tanggalSurat']) {
       if (src[k] !== undefined && src[k] !== null) cform[k].value = src[k];
     }
@@ -1542,7 +1543,7 @@
         if ($('#cuti-detail').open) renderCutiDetail(c);
       } else {
         const c = await api('/cuti', { method: 'POST', body: new FormData(cform) });
-        state.me.profil = { nama: c.nama, nip: c.nip, jabatan: c.jabatan, masaKerja: c.masaKerja, unitKerja: c.unitKerja, alamat: c.alamat, telepon: c.telepon, atasanUser: c.atasanUser };
+        state.me.profil = { nama: c.nama, nip: c.nip, jenisId: c.jenisId, jabatan: c.jabatan, masaKerja: c.masaKerja, unitKerja: c.unitKerja, alamat: c.alamat, telepon: c.telepon, atasanUser: c.atasanUser };
         toast(`Cuti diajukan dengan nomor ${c.nomor}`);
       }
       $('#cuti-dialog').close();

@@ -690,7 +690,7 @@
       <h3 class="sub-h">I. Data pegawai</h3>
       <div class="grid g3">
         <label>Nama<input name="nama" required maxlength="150"></label>
-        <label>NIP<input name="nip" required maxlength="40"></label>
+        <label><span class="mk"><select name="jenisId" aria-label="Jenis nomor pegawai" class="id-sel"><option value="NIP">NIP</option><option value="NUP">NUP</option></select></span><input name="nip" required maxlength="40" placeholder="Nomor NIP / NUP"></label>
         <label>Jabatan<input name="jabatan" maxlength="150"></label>
         <label>Masa kerja<span class="mk"><input name="mkTahun" type="number" min="0" max="60" placeholder="0"> Tahun <input name="mkBulan" type="number" min="0" max="11" placeholder="0"> Bulan</span><input type="hidden" name="masaKerja"></label>
         <label class="span2">Unit kerja<input name="unitKerja" maxlength="150"></label>

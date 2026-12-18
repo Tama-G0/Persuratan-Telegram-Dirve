@@ -105,6 +105,7 @@ function validateCuti(input) {
   const c = {
     nama: str(input.nama, 150),
     nip: str(input.nip, 40),
+    jenisId: input.jenisId === 'NUP' ? 'NUP' : 'NIP', // NIP (PNS) atau NUP (non-PNS)
     jabatan: str(input.jabatan, 150),
     masaKerja: str(input.masaKerja, 60),
     unitKerja: str(input.unitKerja, 150),
@@ -204,7 +205,7 @@ function installCuti(Store) {
       // Simpan profil pegawai untuk pengisian otomatis berikutnya.
       const u = this.getUser(user);
       if (u) {
-        u.profil = { nama: data.nama, nip: data.nip, jabatan: data.jabatan, masaKerja: data.masaKerja, unitKerja: data.unitKerja, alamat: data.alamat, telepon: data.telepon };
+        u.profil = { nama: data.nama, nip: data.nip, jenisId: data.jenisId, jabatan: data.jabatan, masaKerja: data.masaKerja, unitKerja: data.unitKerja, alamat: data.alamat, telepon: data.telepon };
         u.updatedAt = now();
       }
       this._log(user, 'cuti diajukan', `${c.nomor} ${c.nama}: ${JENIS_CUTI[c.jenis]} ${c.lama} ${c.satuan} (${c.mulai} s/d ${c.selesai})`);
