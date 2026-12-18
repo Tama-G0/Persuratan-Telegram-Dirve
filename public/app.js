@@ -69,6 +69,13 @@
   }
   async function showApp(user) {
     state.me = user;
+    if (user.gantiPassword) {
+      $('#login-view').classList.add('hidden');
+      $('#app-view').classList.remove('hidden');
+      await wajibGantiPassword();
+      user.gantiPassword = false;
+    }
+    idle.reset();
     loadLoginInfo();
     try { state.petugasCuti = !!(await api('/me')).petugasCuti; } catch { state.petugasCuti = false; }
     $('#login-view').classList.add('hidden');
@@ -100,6 +107,11 @@
     $('#filter-sifat').classList.toggle('hidden', user.role === 'admin_kerjasama');
     $('#filter-kategori').classList.toggle('hidden', user.role !== 'admin_kerjasama');
     $('#filter-kategori').value = '';
+    $('#filter-berlaku').classList.toggle('hidden', user.role !== 'admin_kerjasama');
+    $('#filter-status').classList.toggle('hidden', user.role === 'admin_kerjasama');
+    $('.c-tenggat .stat-label').textContent = user.role === 'admin_kerjasama' ? 'Segera habis' : 'Tenggat ≤ 3 hari';
+    $('.c-tenggat .stat-label').title = user.role === 'admin_kerjasama' ? 'Masa berlaku MOU/PKS habis dalam 30 hari' : 'Tenggat dalam 3 hari';
+    state.sort = null; markSort();
     $('#thead-umum').classList.toggle('hidden', user.role === 'admin_kerjasama');
     const jam = new Date().getHours();
     const sapa = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
@@ -133,6 +145,43 @@
     $('#pw-toggle').textContent = i.type === 'password' ? 'LIHAT' : 'SEMBUNYI';
   });
   const keluar = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); showLogin(); };
+
+  // Keluar otomatis setelah 30 menit tanpa aktivitas (mouse, keyboard, sentuh).
+  const IDLE_MS = 30 * 60 * 1000;
+  const idle = {
+    last: Date.now(),
+    reset() { idle.last = Date.now(); },
+  };
+  ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((ev) => window.addEventListener(ev, () => { idle.last = Date.now(); }, { passive: true, capture: true }));
+  setInterval(async () => {
+    if (!state.me || Date.now() - idle.last < IDLE_MS) return;
+    await keluar();
+    $('#login-error').textContent = 'Anda keluar otomatis karena tidak ada aktivitas selama 30 menit.';
+  }, 20000);
+
+  // Password sementara dari admin: wajib diganti sebelum memakai aplikasi.
+  function wajibGantiPassword() {
+    return new Promise((resolve) => {
+      const d = $('#password-dialog');
+      $('#password-form').reset();
+      $('#password-error').textContent = '';
+      $('#password-title').textContent = 'Buat password baru';
+      $('#password-lama-label').textContent = 'Password sementara dari admin';
+      $('#password-note').classList.remove('hidden');
+      $('#password-batal').textContent = 'Keluar';
+      d.dataset.wajib = '1';
+      d._selesai = resolve;
+      d.showModal();
+    });
+  }
+  $('#password-dialog').addEventListener('cancel', (e) => { if (e.target.dataset.wajib) e.preventDefault(); });
+  $('#password-batal').addEventListener('click', (e) => {
+    const d = $('#password-dialog');
+    if (!d.dataset.wajib) return;
+    e.stopImmediatePropagation();
+    delete d.dataset.wajib; d.close(); keluar();
+  }, true);
+
   $('#logout-btn').addEventListener('click', keluar);
   $('#logout-top').addEventListener('click', () => { if (confirm('Keluar dari akun ini?')) keluar(); });
 
@@ -228,7 +277,8 @@
     $('#st-masuk').textContent = s.masuk;
     $('#st-keluar').textContent = s.keluar;
     $('#st-belum').textContent = s.belumSelesai;
-    $('#st-tenggat').textContent = s.tenggatDekat;
+    $('#st-tenggat').textContent = isKs() ? (s.segeraHabis || 0) : s.tenggatDekat;
+    renderChart(s.perBulan || []);
     $('#st-untuk').textContent = s.untukSaya || 0;
     $('#st-setuju').textContent = s.menungguPersetujuan || 0;
     $('#nav-setuju-n').textContent = s.menungguPersetujuan || '';
@@ -254,6 +304,24 @@
     state.statsTimer = setTimeout(() => { if (state.me) loadStats().catch(() => {}); }, s.pendingSync ? 3000 : 15000);
   }
 
+  // Grafik batang jumlah surat masuk/keluar per bulan.
+  const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  function renderChart(rows) {
+    const el = $('#chart-bulan');
+    const key = JSON.stringify(rows);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const max = Math.max(1, ...rows.map((r) => Math.max(r.masuk, r.keluar)));
+    if (!rows.some((r) => r.masuk || r.keluar)) { el.innerHTML = '<p class="muted chart-empty">Belum ada surat dalam 12 bulan terakhir.</p>'; return; }
+    el.innerHTML = rows.map((r) => {
+      const [y, m] = r.bulan.split('-');
+      const h = (n) => `${Math.round((n / max) * 100)}%`;
+      return `<div class="bar-col" title="${BLN[Number(m) - 1]} ${y}: ${r.masuk} masuk, ${r.keluar} keluar">
+        <div class="bars"><span class="bar masuk" style="height:${h(r.masuk)}">${r.masuk ? `<em>${r.masuk}</em>` : ''}</span><span class="bar keluar" style="height:${h(r.keluar)}">${r.keluar ? `<em>${r.keluar}</em>` : ''}</span></div>
+        <span class="bar-lbl">${BLN[Number(m) - 1]}${m === '01' ? ` ${y.slice(2)}` : ''}</span></div>`;
+    }).join('');
+  }
+
   // Surat kerjasama (MOU/PKS): tenggat berarti masa berlaku dokumen.
   const isKsLetter = (l) => l.ruang === 'kerjasama';
   function dueLabel(l) {
@@ -271,7 +339,9 @@
     return `<div class="sub">Tenggat ${esc(fmtDate(l.tenggat))}</div>`;
   }
 
-  const PAGE_SIZE = 10;
+  // Jumlah baris per halaman (10/25/50), diingat di perangkat ini.
+  const PAGE_SIZES = [10, 25, 50];
+  let PAGE_SIZE = PAGE_SIZES.includes(Number(localStorage.getItem('pageSize'))) ? Number(localStorage.getItem('pageSize')) : 10;
   // Warna tetap untuk tiap nama pencatat agar mudah dibedakan.
   const CHIP = [['#e0f2fe', '#075985'], ['#fce7f3', '#9d174d'], ['#dcfce7', '#166534'], ['#fef3c7', '#92400e'], ['#ede9fe', '#5b21b6'],
     ['#ffe4e6', '#9f1239'], ['#ccfbf1', '#115e59'], ['#ffedd5', '#9a3412'], ['#e0e7ff', '#3730a3'], ['#f3e8ff', '#7e22ce'], ['#ecfccb', '#3f6212'], ['#cffafe', '#155e75']];
@@ -291,8 +361,8 @@
   function renderPager(total) {
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     const pager = $('#pager');
-    pager.classList.toggle('hidden', total <= PAGE_SIZE);
-    if (total <= PAGE_SIZE) { pager.innerHTML = ''; return; }
+    pager.classList.toggle('hidden', total <= PAGE_SIZES[0]);
+    if (total <= PAGE_SIZES[0]) { pager.innerHTML = ''; return; }
     const cur = state.page;
     // Tampilkan halaman pertama, terakhir, dan dua di sekitar halaman aktif.
     const nums = [...new Set([1, pages, cur - 1, cur, cur + 1].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
@@ -302,10 +372,18 @@
       btns.push(`<button type="button" data-page="${n}" class="${n === cur ? 'active' : ''}">${n}</button>`);
     });
     const from = (cur - 1) * PAGE_SIZE + 1;
-    pager.innerHTML = `<span class="muted">Menampilkan ${from}–${Math.min(total, cur * PAGE_SIZE)} dari ${total} surat</span>
+    const sizeSel = `<label class="inline page-size">Tampilkan <select id="page-size">${PAGE_SIZES.map((n) => `<option ${n === PAGE_SIZE ? 'selected' : ''}>${n}</option>`).join('')}</select> per halaman</label>`;
+    pager.innerHTML = `<span class="muted">Menampilkan ${from}–${Math.min(total, cur * PAGE_SIZE)} dari ${total} surat</span>${sizeSel}
       <div class="pages"><button type="button" data-page="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>‹ Sebelumnya</button>${btns.join('')}
       <button type="button" data-page="${cur + 1}" ${cur === pages ? 'disabled' : ''}>Berikutnya ›</button></div>`;
   }
+  $('#pager').addEventListener('change', (e) => {
+    if (e.target.id !== 'page-size') return;
+    PAGE_SIZE = Number(e.target.value);
+    localStorage.setItem('pageSize', String(PAGE_SIZE));
+    state.page = 1;
+    renderTable();
+  });
   $('#pager').addEventListener('click', (e) => {
     const b = e.target.closest('[data-page]');
     if (!b || b.disabled) return;
@@ -318,7 +396,7 @@
     const total = state.items.length;
     const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     state.page = Math.min(Math.max(1, state.page || 1), pages);
-    const shown = state.items.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+    const shown = sortedItems().slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
     $('#letters-body').innerHTML = isKs() ? shown.map((l) => `
       <tr data-id="${esc(l.id)}" class="${l.batal ? 'is-batal' : ''}">
         <td class="col-no"><b class="no">${esc(l.no ?? (l.persetujuan ? '–' : l.agenda))}</b>${l.batal ? '<div><span class="badge batal">Batal</span></div>' : ''}${konsepBadge(l)}${l.sifat !== 'biasa' ? `<div><span class="badge sifat-${esc(l.sifat)}">${esc(l.sifat)}</span></div>` : ''}</td>
@@ -342,6 +420,36 @@
     const hasFilter = [...filterParams().keys()].length > 0;
     empty.innerHTML = hasFilter ? 'Tidak ada surat yang cocok.' : can('tulis') ? 'Belum ada surat. Klik <b>+ Tambah Surat</b> untuk mulai mengarsipkan.' : 'Belum ada surat.';
   }
+
+  // Urutkan kolom No, Tanggal, Perihal (klik: naik, klik lagi: turun, klik ketiga: urutan bawaan).
+  function sortedItems() {
+    const s = state.sort;
+    if (!s) return state.items;
+    const val = {
+      no: (l) => (l.no == null ? Infinity : Number(l.tahun || 0) * 1e6 + Number(l.no)),
+      tanggal: (l) => l.tanggal || '',
+      perihal: (l) => String(l.perihal || '').toLowerCase(),
+    }[s.key];
+    const cmp = (a, b) => { const x = val(a); const y = val(b); return typeof x === 'number' ? x - y : x.localeCompare(y, 'id'); };
+    return [...state.items].sort((a, b) => cmp(a, b) * s.dir);
+  }
+  function markSort() {
+    $$('th[data-sort]').forEach((th) => {
+      const on = state.sort && state.sort.key === th.dataset.sort;
+      th.classList.toggle('sorted', !!on);
+      th.dataset.dir = on ? (state.sort.dir > 0 ? '▲' : '▼') : '⇅';
+      th.title = 'Klik untuk mengurutkan';
+    });
+  }
+  $$('th[data-sort]').forEach((th) => th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    const s = state.sort;
+    state.sort = !s || s.key !== k ? { key: k, dir: 1 } : s.dir === 1 ? { key: k, dir: -1 } : null;
+    state.page = 1;
+    markSort();
+    renderTable();
+  }));
+  markSort();
 
   $('#letters-body').addEventListener('click', (e) => {
     if (e.target.closest('[data-stop]')) return;
@@ -373,7 +481,8 @@
     const q = b.dataset.quick;
     setTab(q === 'masuk' || q === 'keluar' ? q : '');
     if (q === 'belum') f.status.value = 'belum';
-    f.tenggat.value = q === 'tenggat' ? '1' : '';
+    f.tenggat.value = q === 'tenggat' && !isKs() ? '1' : '';
+    f.berlaku.value = q === 'tenggat' && isKs() ? 'segera' : '';
     f.untukSaya.value = q === 'untuk' ? '1' : '';
     f.konsep.value = q === 'setuju' ? 'menunggu' : '';
     $$('.stat').forEach((x) => x.classList.toggle('active', x === b && q !== ''));
@@ -422,9 +531,52 @@
   form.ruang.addEventListener('change', () => { syncFormLabels(); });
   form.klasifikasi.addEventListener('input', () => { clearTimeout(form._t); form._t = setTimeout(updateAutoPreview, 300); });
 
+  // Peringatan bila nomor surat sudah pernah dicatat.
+  async function cekNomorGanda() {
+    const el = $('#nomor-ganda');
+    const nomor = form.nomor.value.trim();
+    state.nomorGanda = 0;
+    if (!nomor || form.nomorOtomatis.checked) { el.classList.add('hidden'); return; }
+    try {
+      const p = new URLSearchParams({ nomor, jenis: form.jenis.value, ruang: form.ruang.value || 'umum' });
+      if (state.editing) p.set('kecuali', state.editing.id);
+      const r = await api(`/letters/cek-nomor?${p}`);
+      if (form.nomor.value.trim() !== nomor) return;
+      state.nomorGanda = r.jumlah;
+      if (!r.jumlah) { el.classList.add('hidden'); return; }
+      const daftar = r.surat.map((s) => `<b>${esc(s.agenda)}</b> ${esc(s.perihal)} (${esc(fmtDate(s.tanggal))})`).join('; ');
+      el.innerHTML = `⚠ Nomor surat ini sudah dipakai ${r.jumlah} surat lain${daftar ? `: ${daftar}` : ''}. Periksa lagi agar tidak tercatat dua kali.`;
+      el.classList.remove('hidden');
+    } catch { el.classList.add('hidden'); }
+  }
+  form.nomor.addEventListener('input', () => { clearTimeout(form._n); form._n = setTimeout(cekNomorGanda, 400); });
+  form.jenis.addEventListener('change', cekNomorGanda);
+
+  // Seret & lepas berkas ke formulir surat.
+  function showFileNames() {
+    const files = [...form.berkas.files];
+    $('#file-names').innerHTML = files.map((f) => `<span>📄 ${esc(f.name)}</span>`).join('');
+  }
+  form.berkas.addEventListener('change', showFileNames);
+  const fw = $('#file-wrap');
+  const hasFiles = (e) => [...(e.dataTransfer && e.dataTransfer.types) || []].includes('Files');
+  fw.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); fw.classList.add('drop-on'); });
+  fw.addEventListener('dragleave', () => fw.classList.remove('drop-on'));
+  fw.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    fw.classList.remove('drop-on');
+    const dt = new DataTransfer();
+    for (const f of form.berkas.files) dt.items.add(f);
+    for (const f of e.dataTransfer.files) dt.items.add(f);
+    form.berkas.files = dt.files;
+    showFileNames();
+  });
+
   function openForm(letter = null) {
     state.editing = letter;
     form.reset();
+    $('#nomor-ganda').classList.add('hidden'); state.nomorGanda = 0; $('#file-names').innerHTML = '';
     $('#form-error').textContent = '';
     $('#dialog-title').textContent = letter ? `Ubah ${noLabel(letter)}` : 'Tambah Surat';
     $('#file-wrap').classList.toggle('hidden', !!letter);
@@ -451,12 +603,14 @@
     }
     syncFormLabels();
     dlg.showModal();
+    if (letter) cekNomorGanda();
   }
   $('#add-btn').addEventListener('click', () => openForm());
   $('#hero-add').addEventListener('click', () => openForm());
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (state.nomorGanda && !form.nomorOtomatis.checked && !confirm(`Nomor surat "${form.nomor.value.trim()}" sudah dipakai ${state.nomorGanda} surat lain. Tetap simpan?`)) return;
     const btn = $('#save-btn');
     btn.disabled = true; btn.textContent = state.editing ? 'Menyimpan…' : 'Mengunggah ke Telegram…';
     $('#form-error').textContent = '';
@@ -686,6 +840,20 @@
     input.value = '';
   }
   $('#add-file').addEventListener('change', (e) => uploadAttachments(e.target));
+  // Seret & lepas berkas ke jendela detail untuk menambah lampiran.
+  ddlg.addEventListener('dragover', (e) => {
+    if (!hasFiles(e) || !can('tulis') || !state.current) return;
+    e.preventDefault();
+    ddlg.classList.add('drop-on');
+  });
+  ddlg.addEventListener('dragleave', (e) => { if (e.target === ddlg || !ddlg.contains(e.relatedTarget)) ddlg.classList.remove('drop-on'); });
+  ddlg.addEventListener('drop', (e) => {
+    if (!hasFiles(e) || !can('tulis') || !state.current) return;
+    e.preventDefault();
+    ddlg.classList.remove('drop-on');
+    const files = [...e.dataTransfer.files];
+    if (files.length && confirm(`Tambahkan ${files.length} berkas sebagai lampiran?\n${files.map((f) => `• ${f.name}`).join('\n')}`)) uploadAttachments({ files, value: '' });
+  });
   $('#ganti-file').addEventListener('change', async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -731,6 +899,17 @@
     $('#dispo-kepada').required = lain;
     if (lain) $('#dispo-kepada').focus();
   });
+  // Instruksi cepat disposisi.
+  $('#dispo-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    const ta = $('#dispo-form').instruksi;
+    const t = b.textContent.trim();
+    const cur = ta.value.trim();
+    if (!cur.toLowerCase().includes(t.toLowerCase())) ta.value = cur ? `${cur.replace(/[.;,]$/, '')}; ${t.toLowerCase()}` : t;
+    ta.focus();
+  });
+
   $('#dispo-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
@@ -785,12 +964,12 @@
     $('#users-body').innerHTML = items.map((u) => `
       <tr data-user="${esc(u.username)}">
         <td><b>${esc(u.username)}</b></td>
-        <td><input data-f="nama" value="${esc(u.nama)}"></td>
+        <td><input data-f="nama" value="${esc(u.nama)}">${u.gantiPassword ? '<div class="sub" title="Pengguna belum mengganti password sementara">🔑 password sementara</div>' : ''}</td>
         <td><select data-f="role" ${locked(u) ? 'disabled' : ''}>${roleOptions(u.role)}</select></td>
         <td><input data-f="unit" value="${esc(u.unit || '')}" placeholder="-" list="unit-list" maxlength="60" ${locked(u) ? 'disabled' : ''}></td>
         <td><select data-f="bagian" ${locked(u) ? 'disabled' : ''}>${[['', '-'], ['kepegawaian', 'Kepegawaian'], ['kemahasiswaan', 'Kemahasiswaan'], ['akademik', 'Akademik']].map(([v, t]) => `<option value="${v}" ${(u.bagian || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
         <td><input data-f="telegramId" value="${esc(u.telegramId || '')}" placeholder="-" inputmode="numeric" maxlength="15" size="11" title="${esc(u.telegram ? `Terhubung: ${u.telegram}` : 'ID chat Telegram untuk notifikasi; kosongkan untuk memutus')}" ${locked(u) ? 'disabled' : ''}></td>
-        <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'kosongkan bila tetap'}" autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
+        <td><input data-f="password" type="password" placeholder="${locked(u) ? 'dikunci' : 'reset: password sementara'}" title="Isi untuk mereset password. Pengguna wajib menggantinya saat login." autocomplete="new-password" ${locked(u) ? 'disabled' : ''}></td>
         <td class="right">${locked(u) ? '<span class="muted">🔒 hanya Super Admin</span>' : `<button class="btn ghost small" data-save>Simpan</button>
           ${isMe(u) ? '' : '<button class="btn danger small" data-remove>Hapus</button>'}`}</td>
       </tr>`).join('');
@@ -1090,13 +1269,25 @@
     try { await api('/me/telegram', { method: 'DELETE' }); await renderTg(); toast('Notifikasi Telegram diputus'); } catch (e) { $('#tg-error').textContent = e.message; }
   });
 
-  $('#me-btn').addEventListener('click', () => { $('#password-form').reset(); $('#password-error').textContent = ''; $('#password-dialog').showModal(); });
+  $('#me-btn').addEventListener('click', () => {
+    $('#password-form').reset(); $('#password-error').textContent = '';
+    $('#password-title').textContent = 'Ganti password'; $('#password-lama-label').textContent = 'Password lama';
+    $('#password-note').classList.add('hidden'); $('#password-batal').textContent = 'Batal';
+    $('#password-dialog').showModal();
+  });
   $('#password-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/me/password', json('PUT', Object.fromEntries(new FormData(e.target))));
-      $('#password-dialog').close();
+      const body = Object.fromEntries(new FormData(e.target));
+      if (body.baru !== body.ulang) throw new Error('Ulangi password baru belum sama');
+      if (body.baru === body.lama) throw new Error('Password baru harus berbeda dari password lama');
+      await api('/me/password', json('PUT', { lama: body.lama, baru: body.baru }));
+      const d = $('#password-dialog');
+      const wajib = d.dataset.wajib;
+      delete d.dataset.wajib;
+      d.close();
       toast('Password diganti');
+      if (wajib && d._selesai) { d._selesai(); d._selesai = null; }
     } catch (err) { $('#password-error').textContent = err.message; }
   });
 
@@ -1106,14 +1297,24 @@
     rform.jenis.value = state.jenis;
     if (rform.ruang) rform.ruang.value = state.ruang;
     $('#report-ruang-wrap').classList.toggle('hidden', !isSuper());
+    rform.kategori.value = isKs() ? state.kategori || '' : '';
+    rform.berlaku.value = '';
+    rform.querySelector('#report-type option[value=agenda]').textContent = isKs() ? 'Laporan MOU/PKS (masa berlaku)' : 'Buku agenda surat';
+    rform.querySelector('#report-type option[value=ekspedisi]').hidden = isKs();
+    if (isKs()) rform.laporan.value = 'agenda';
     syncReport();
     $('#report-dialog').showModal();
   });
   function syncReport() {
     const eksp = rform.laporan.value === 'ekspedisi';
     $('#report-jenis-wrap').classList.toggle('hidden', eksp);
-    $('#report-status-wrap').classList.toggle('hidden', eksp);
+    $('#report-status-wrap').classList.toggle('hidden', eksp || isKs());
+    const ks = !eksp && (isKs() || rform.ruang.value === 'kerjasama');
+    $('#report-kategori-wrap').classList.toggle('hidden', !ks);
+    $('#report-berlaku-wrap').classList.toggle('hidden', !ks);
+    $('#report-jenis-wrap').classList.toggle('hidden', eksp || isKs());
   }
+  rform.ruang.addEventListener('change', syncReport);
   rform.laporan.addEventListener('change', syncReport);
   $$('[data-range]').forEach((b) => b.addEventListener('click', () => {
     const [y, m] = today().split('-').map(Number);

@@ -96,6 +96,7 @@ test('admin biasa tidak bisa mengubah atau melihat token cadangan', async () => 
   await req('/api/users', jsonReq('POST', { username: 'adm2', role: 'admin', password: 'rahasia123' }));
   const r = await fetch(`${base}/api/login`, jsonReq('POST', { username: 'adm2', password: 'rahasia123' }));
   const c2 = r.headers.get('set-cookie').split(';')[0];
+  delete store.getUser('adm2').gantiPassword; // password sementara diuji di fitur.test.js
   const s = await (await fetch(`${base}/api/settings`, { headers: { cookie: c2 } })).json();
   assert.strictEqual(s.driveToken, '•••');
   const put = await fetch(`${base}/api/settings`, { ...jsonReq('PUT', { driveUrl: 'https://script.google.com/macros/s/lain/exec' }), headers: { cookie: c2, 'content-type': 'application/json' } });

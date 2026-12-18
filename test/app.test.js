@@ -29,6 +29,8 @@ const jsonReq = (method, body) => ({ method, headers: { 'content-type': 'applica
 async function login(username, password) {
   const r = await req('/api/login', jsonReq('POST', { username, password }), null);
   if (r.status === 200) cookies[username] = r.headers.get('set-cookie').split(';')[0];
+  // Password sementara diuji di fitur.test.js; di sini anggap sudah diganti.
+  if (r.status === 200 && store.getUser(username)) delete store.getUser(username).gantiPassword;
   return r;
 }
 

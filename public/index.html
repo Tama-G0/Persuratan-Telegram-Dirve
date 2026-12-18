@@ -118,6 +118,12 @@
         </div>
       </section>
 
+      <section class="card chart-card" id="chart-card">
+        <div class="chart-head"><h3>Surat per bulan <small class="muted">12 bulan terakhir</small></h3>
+          <span class="chart-legend"><i class="lg masuk"></i>Masuk <i class="lg keluar"></i>Keluar</span></div>
+        <div id="chart-bulan" class="chart-bars"></div>
+      </section>
+
       <section class="card list-card">
         <div class="toolbar">
           <div class="tabs" role="tablist">
@@ -153,7 +159,13 @@
             <option value="mou">MOU</option>
             <option value="pks">PKS</option>
           </select>
-          <select name="status">
+          <select name="berlaku" id="filter-berlaku" class="hidden" aria-label="Masa berlaku">
+            <option value="">Semua masa berlaku</option>
+            <option value="aktif">Masih aktif</option>
+            <option value="segera" title="Habis dalam 30 hari">Segera habis</option>
+            <option value="habis">Sudah habis</option>
+          </select>
+          <select name="status" id="filter-status">
             <option value="">Semua status</option>
             <option value="belum">Belum selesai</option>
             <option value="baru">Baru</option>
@@ -169,21 +181,21 @@
           <table>
             <thead id="thead-ks" class="hidden">
               <tr>
-                <th class="col-no">No</th>
+                <th class="col-no sortable" data-sort="no">No</th>
                 <th>Jenis (MOU/PKS)</th>
-                <th>Nomor &amp; Tanggal MOU/PKS</th>
+                <th class="sortable" data-sort="tanggal">Nomor &amp; Tanggal MOU/PKS</th>
                 <th>Mitra Kerjasama</th>
-                <th>Perihal MOU/PKS</th>
+                <th class="sortable" data-sort="perihal">Perihal MOU/PKS</th>
               </tr>
             </thead>
             <thead id="thead-umum">
               <tr>
-                <th class="col-no">No</th>
+                <th class="col-no sortable" data-sort="no">No</th>
                 <th>Jenis</th>
-                <th>Nomor &amp; Tanggal Surat</th>
+                <th class="sortable" data-sort="tanggal">Nomor &amp; Tanggal Surat</th>
                 <th>Tgl Diterima</th>
                 <th>Pengirim / Tujuan</th>
-                <th>Perihal</th>
+                <th class="sortable" data-sort="perihal">Perihal</th>
                 <th>Nama</th>
               </tr>
             </thead>
@@ -266,6 +278,7 @@
         <label>Klasifikasi / kode surat<input name="klasifikasi" maxlength="100" placeholder="mis. UND, 005"></label>
         <label class="full">Nomor surat
           <input name="nomor" maxlength="120" placeholder="mis. 005/UND/XII/2026">
+          <span id="nomor-ganda" class="warn-note hidden"></span>
           <span id="auto-wrap" class="check hidden"><input type="checkbox" name="nomorOtomatis" value="1"> Buat nomor otomatis <span id="auto-preview" class="muted"></span></span>
           <span id="konsep-wrap" class="check hidden"><input type="checkbox" name="konsep" value="1"> Ajukan sebagai <b>konsep</b> ke Pimpinan dulu (No. urut &amp; nomor surat terbit setelah disetujui)</span>
         </label>
@@ -282,6 +295,8 @@
         </label>
         <label id="file-wrap" class="full">Berkas surat (bisa lebih dari satu) <small class="muted" id="max-size"></small>
           <input name="berkas" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar,image/*">
+          <span class="drop-hint">atau seret &amp; lepas berkas ke sini</span>
+          <span id="file-names" class="file-names"></span>
         </label>
         <label class="full">Keterangan<textarea name="keterangan" rows="2" maxlength="1000"></textarea></label>
       </div>
@@ -307,6 +322,7 @@
 
           <h3>Lampiran</h3>
           <ul id="file-list" class="file-list"></ul>
+          <p class="drop-hint small-note" data-perm="tulis">Seret &amp; lepas berkas ke jendela ini untuk menambah lampiran.</p>
           <div class="row-actions" data-perm="tulis">
             <label class="btn ghost small">+ Lampiran<input id="add-file" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar,image/*"></label>
             <label class="btn ghost small">📷 Foto<input id="add-photo" type="file" accept="image/*" capture="environment" hidden></label>
@@ -319,6 +335,13 @@
             <select name="tujuan" id="dispo-tujuan" required></select>
             <input name="kepada" id="dispo-kepada" class="hidden" placeholder="Diteruskan kepada (mis. Kasubag Umum)" maxlength="150">
             <textarea name="instruksi" rows="2" placeholder="Instruksi (mis. Hadiri dan laporkan)" required maxlength="1000"></textarea>
+            <div class="chips" id="dispo-chips">
+              <button type="button" class="chip">Untuk diketahui</button>
+              <button type="button" class="chip">Mohon ditindaklanjuti</button>
+              <button type="button" class="chip">Hadiri &amp; laporkan</button>
+              <button type="button" class="chip">Siapkan jawaban</button>
+              <button type="button" class="chip">Arsipkan</button>
+            </div>
             <div class="row">
               <label class="inline">Batas <input name="batas" type="date"></label>
               <button class="btn primary small" type="submit">Tambah disposisi</button>
@@ -374,9 +397,10 @@
         <select name="role"></select>
         <input name="unit" placeholder="Unit (mis. ASP)" maxlength="60" list="unit-list">
         <select name="bagian" title="Bagian petugas"><option value="">- Bagian -</option><option value="kepegawaian">Kepegawaian</option><option value="kemahasiswaan">Kemahasiswaan</option><option value="akademik">Akademik</option></select>
-        <input name="password" type="password" placeholder="password (min. 6)" minlength="6" required autocomplete="new-password">
+        <input name="password" type="password" placeholder="password sementara (min. 6)" minlength="6" required autocomplete="new-password">
         <button class="btn primary" type="submit">Tambah</button>
       </form>
+      <p class="muted small-note">🔑 Password yang Anda isi (tambah pengguna atau reset password) bersifat <b>sementara</b>: pengguna wajib menggantinya saat login berikutnya.</p>
       <datalist id="unit-list"></datalist>
       <p class="muted small-note">Surat yang dicatat sebelum kolom Unit diisi belum punya unit. <button type="button" id="fill-units" class="btn ghost small">Isi unit surat lama dari unit pencatatnya</button></p>
       <p class="muted small-note">Tiap Admin Prodi punya buku agenda sendiri (No. urut mulai dari 1, kode mis. <code>SM-ASP/0001/2026</code>). Surat prodi yang dicatat sebelum aturan ini masih memakai nomor buku umum. <button type="button" id="pisah-buku" class="btn ghost small">Pindahkan surat prodi lama ke buku prodinya</button></p>
@@ -493,14 +517,16 @@
   <!-- Ganti password -->
   <dialog id="password-dialog">
     <form id="password-form" class="dialog-body">
-      <h2>Ganti password</h2>
+      <h2 id="password-title">Ganti password</h2>
+      <p id="password-note" class="info-note hidden">Password Anda saat ini adalah <b>password sementara</b> dari admin. Demi keamanan, buat password baru sebelum melanjutkan.</p>
       <div class="grid">
-        <label class="full">Password lama<input name="lama" type="password" required autocomplete="current-password"></label>
+        <label class="full"><span id="password-lama-label">Password lama</span><input name="lama" type="password" required autocomplete="current-password"></label>
         <label class="full">Password baru<input name="baru" type="password" minlength="6" required autocomplete="new-password"></label>
+        <label class="full">Ulangi password baru<input name="ulang" type="password" minlength="6" required autocomplete="new-password"></label>
       </div>
       <p id="password-error" class="error"></p>
       <div class="dialog-actions">
-        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="button" class="btn ghost" id="password-batal" data-close>Batal</button>
         <button type="submit" class="btn primary">Simpan</button>
       </div>
     </form>
@@ -577,6 +603,8 @@
         <label id="report-status-wrap">Status<select name="status"><option value="">Semua</option><option value="belum">Belum selesai</option><option value="baru">Baru</option><option value="diproses">Diproses</option><option value="selesai">Selesai</option></select></label>
         <label>Dari tanggal<input name="dari" type="date"></label>
         <label>Sampai tanggal<input name="sampai" type="date"></label>
+        <label id="report-kategori-wrap" class="hidden">Jenis kerjasama<select name="kategori"><option value="">MOU &amp; PKS</option><option value="mou">MOU</option><option value="pks">PKS</option></select></label>
+        <label id="report-berlaku-wrap" class="hidden">Masa berlaku<select name="berlaku"><option value="">Semua</option><option value="aktif">Aktif</option><option value="segera">Segera habis (≤ 30 hari)</option><option value="habis">Sudah habis</option></select></label>
         <label id="report-ruang-wrap" class="hidden">Ruang<select name="ruang"><option value="">Semua ruang</option><option value="umum">Ruang Umum</option><option value="kerjasama">Ruang Kerjasama</option></select></label>
       </div>
       <div class="quick-range">

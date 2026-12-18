@@ -7,7 +7,7 @@ const { serveStatic } = require('./static');
 const { renderAgenda, renderDisposisi, renderCuti, renderEkspedisi } = require('./print');
 const { isKonsep } = require('./alur');
 const { hariKerja, liburDalam } = require('./cuti');
-const { RUANG } = require('./store');
+const { RUANG, statusBerlaku } = require('./store');
 const akses = require('./akses');
 const { ruangAkses } = akses;
 const path = require('path');
@@ -154,6 +154,10 @@ function createApp({ store, config, backupFetch }) {
     res.json({ ok: true });
   });
 
+  // Password sementara dari admin wajib diganti sebelum memakai aplikasi.
+  api.use((req, res, next) => (req.user && req.user.gantiPassword
+    ? res.status(403).json({ error: 'Ganti password sementara Anda terlebih dahulu', gantiPassword: true }) : next()));
+
   // Pegawai hanya bisa memakai menu cuti.
   api.use(['/letters', '/stats', '/nomor-baru'], allow('lihat'));
 
@@ -224,8 +228,8 @@ function createApp({ store, config, backupFetch }) {
   });
 
   const filtersOf = (req) => {
-    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat } = req.query;
-    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat, ruang: scopeOf(req) };
+    const { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat, berlaku } = req.query;
+    return { q: text, jenis, sifat, status, dari, sampai, klasifikasi, tenggat, kategori, pencatat, berlaku: ['aktif', 'segera', 'habis'].includes(berlaku) ? berlaku : '', ruang: scopeOf(req) };
   };
 
   const visibleList = (req) => store.list(filtersOf(req)).filter((l) => canSeeLetter(req.user, l)
@@ -235,6 +239,17 @@ function createApp({ store, config, backupFetch }) {
 
   api.get('/letters/export.csv', (req, res) => {
     const items = visibleList(req);
+    const esc0 = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+    if (scopeOf(req) === 'kerjasama') {
+      // Laporan kerjasama: jenis MOU/PKS, mitra, dan masa berlaku.
+      const head = ['no', 'tahun', 'agenda', 'jenis_surat', 'jenis_kerjasama', 'nomor', 'tanggal', 'mitra', 'perihal', 'masa_berlaku', 'status_berlaku', 'status', 'keterangan', 'dicatat_oleh', 'berkas'];
+      const LBL = { aktif: 'Aktif', segera: 'Segera habis', habis: 'Habis' };
+      const rows = [head.join(',')].concat(items.map((l) => [l.no, l.tahun, l.agenda, l.jenis, (l.kategori || '').toUpperCase(), l.nomor, l.tanggal, l.pihak, l.perihal,
+        l.tenggat || '', l.tenggat ? LBL[statusBerlaku(l)] : '', l.status, l.keterangan, namaUser(l.createdBy), l.files.map((f) => f.name).join('; ')].map(esc0).join(',')));
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="daftar-kerjasama.csv"');
+      return res.send('\ufeff' + rows.join('\r\n'));
+    }
     const cols = ['no', 'tahun', 'agenda', 'jenis', 'nomor', 'tanggal', 'tanggalDiterima', 'pihak', 'perihal', 'klasifikasi', 'sifat', 'status', 'tenggat', 'keterangan'];
     const esc = (v) => {
       let s = String(v ?? '');
@@ -246,6 +261,15 @@ function createApp({ store, config, backupFetch }) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="daftar-surat.csv"');
     res.send('﻿' + rows.join('\r\n'));
+  });
+
+  // Peringatan nomor surat ganda saat mencatat/mengubah surat.
+  api.get('/letters/cek-nomor', allow('tulis'), (req, res) => {
+    const ruang = ruangAkses(req.user.role) || (req.query.ruang === 'kerjasama' ? 'kerjasama' : 'umum');
+    const jenis = ['masuk', 'keluar'].includes(req.query.jenis) ? req.query.jenis : null;
+    const found = store.findNomor(req.query.nomor, { ruang, jenis, kecuali: req.query.kecuali || null });
+    const terlihat = found.filter((l) => canSeeLetter(req.user, l));
+    res.json({ jumlah: found.length, surat: terlihat.slice(0, 5).map((l) => ({ id: l.id, agenda: l.agenda, perihal: l.sifat === 'rahasia' ? '(rahasia)' : l.perihal, tanggal: l.tanggal })) });
   });
 
   api.get('/nomor-baru', allow('tulis'), (req, res) => {

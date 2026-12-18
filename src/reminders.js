@@ -19,6 +19,17 @@ function formatReminder(items, today = localDate()) {
   return lines.join('\n').slice(0, 4000);
 }
 
+function formatBerlaku(items) {
+  const lines = ['📑 <b>Masa berlaku MOU/PKS segera habis</b>', ''];
+  for (const { letter: l, sisa } of items) {
+    const when = sisa === 0 ? '🔴 habis hari ini' : sisa <= 7 ? `🔴 ${sisa} hari lagi` : `🟡 ${sisa} hari lagi`;
+    lines.push(`${when} (s/d ${tgl(l.tenggat)}) · ${esc((l.kategori || 'kerjasama').toUpperCase())}\n<b>${esc(l.nomor)}</b>\nMitra: ${esc(l.pihak)}\n${esc(l.perihal)}`);
+    lines.push('');
+  }
+  lines.push('Perpanjang atau perbarui kerjasama bila masih diperlukan.');
+  return lines.join('\n').slice(0, 4000);
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 }
@@ -28,11 +39,26 @@ function esc(s) {
  * tenggatnya hari ini, besok, atau sudah lewat. Hanya sekali per hari untuk semua perangkat.
  */
 function startReminders({ store, telegram, chatId, intervalMs = 10 * 60 * 1000, logger = console }) {
+  // MOU/PKS yang masa berlakunya tinggal 30/7 hari: dikirim ke Telegram pribadi
+  // Admin Kerjasama dan Super Admin (bukan ke channel).
+  async function kirimBerlaku() {
+    if (store.meta.berlakuTerakhir === localDate()) return;
+    const items = await store.claimBerlaku();
+    if (!items || !items.length) return;
+    const text = formatBerlaku(items);
+    const tujuan = store.activeUsers().filter((u) => u.telegramId && (u.role === 'admin_kerjasama' || u.role === 'superadmin'));
+    for (const u of tujuan) {
+      try { await telegram.sendMessage(u.telegramId, text, { parse_mode: 'HTML' }); } catch (e) { logger.warn(`[pengingat] masa berlaku ke ${u.username} gagal: ${e.message}`); }
+    }
+    logger.info(`[pengingat] ${items.length} MOU/PKS segera habis, dikirim ke ${tujuan.length} akun`);
+  }
+
   async function tick() {
     try {
       const hour = new Date().getHours();
       if (!store.settings.pengingatAktif || hour < (store.settings.pengingatJam ?? 7)) return;
       if (store.meta.pengingatTerakhir === localDate()) return;
+      await kirimBerlaku();
       const items = await store.claimReminder();
       if (items && items.length) {
         await telegram.sendMessage(chatId, formatReminder(items), { parse_mode: 'HTML' });
@@ -48,4 +74,4 @@ function startReminders({ store, telegram, chatId, intervalMs = 10 * 60 * 1000, 
   return { tick, stop: () => clearInterval(timer) };
 }
 
-module.exports = { startReminders, formatReminder };
+module.exports = { startReminders, formatReminder, formatBerlaku };

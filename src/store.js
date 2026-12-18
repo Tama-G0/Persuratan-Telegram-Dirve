@@ -409,7 +409,7 @@ class LetterStore {
   }
 
   publicUser(u) {
-    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: bagianOf(u) === 'kepegawaian', bagian: bagianOf(u), telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', telegramId: u.telegramId ? String(u.telegramId) : '', profil: u.profil || null } : null;
+    return u ? { username: u.username, nama: u.nama || u.username, role: u.role, unit: u.unit || '', kepegawaian: bagianOf(u) === 'kepegawaian', bagian: bagianOf(u), telegram: u.telegramId ? (u.telegramNama || 'terhubung') : '', telegramId: u.telegramId ? String(u.telegramId) : '', profil: u.profil || null, ...(u.gantiPassword ? { gantiPassword: true } : {}) } : null;
   }
 
   checkLogin(username, password) {
@@ -515,7 +515,7 @@ class LetterStore {
     return this.mutate(() => {
       if (this.getUser(username)) throw httpError(400, 'Username sudah dipakai');
       const bg = BAGIAN.includes(bagian) ? bagian : (!!kepegawaian && kepegawaian !== 'false' ? 'kepegawaian' : '');
-      const u = { username, nama: str(nama, 100) || username, role, unit: str(unit, 60), bagian: bg, kepegawaian: bg === 'kepegawaian', ...hashPassword(password), createdAt: now(), updatedAt: now() };
+      const u = { username, nama: str(nama, 100) || username, role, unit: str(unit, 60), bagian: bg, kepegawaian: bg === 'kepegawaian', ...hashPassword(password), ...(actor ? { gantiPassword: true } : {}), createdAt: now(), updatedAt: now() };
       this.users[username.toLowerCase()] = u;
       this._log(actor && actor.username, 'pengguna ditambah', `${username} (${role})`);
       return this.publicUser(u);
@@ -569,7 +569,9 @@ class LetterStore {
         if (String(password).length < 6) throw httpError(400, 'Password minimal 6 karakter');
         Object.assign(u, hashPassword(password));
         u.sesi = (u.sesi || 0) + 1; // keluarkan sesi lain yang masih login
-        changes.push('password');
+        // Password yang diatur admin bersifat sementara: pengguna wajib menggantinya saat login.
+        if (self) delete u.gantiPassword; else if (actor) u.gantiPassword = true;
+        changes.push(self ? 'password' : 'password sementara');
       }
       u.updatedAt = now();
       if (changes.length) this._log(actor && actor.username, self ? 'akun sendiri diubah' : 'pengguna diubah', `${u.username}: ${changes.join(', ')}`);
@@ -750,6 +752,7 @@ class LetterStore {
       if (filters.klasifikasi && (l.klasifikasi || '').toLowerCase() !== filters.klasifikasi.toLowerCase()) return false;
       if (filters.tenggat === '1' && !(l.tenggat && l.status !== 'selesai' && l.tenggat <= addDays(today, 3))) return false;
       if (filters.tanpaRahasia && l.sifat === 'rahasia') return false;
+      if (filters.berlaku && statusBerlaku(l, today) !== filters.berlaku) return false;
       if (q) {
         const hay = [l.agenda, l.nomor, l.perihal, l.pihak, l.klasifikasi, l.keterangan,
           ...l.files.map((f) => f.name), ...l.disposisi.map((d) => `${d.kepada} ${d.instruksi}`)]
@@ -792,14 +795,29 @@ class LetterStore {
     const letters = this.letters.filter((l) => (!ruang || l.ruang === ruang) && (!pred || pred(l)));
     const s = { total: letters.length, masuk: 0, keluar: 0, tahunIni: 0, belumSelesai: 0, tenggatDekat: 0, totalBytes: 0 };
     const limit = addDays(localDate(), 3);
+    // Grafik: jumlah surat masuk/keluar 12 bulan terakhir.
+    const perBulan = {};
+    const d0 = new Date();
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(d0.getFullYear(), d0.getMonth() - i, 1);
+      perBulan[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`] = { masuk: 0, keluar: 0 };
+    }
+    const bulanSet = new Set(Object.keys(perBulan));
     for (const l of letters) {
       s[l.jenis] = (s[l.jenis] || 0) + 1;
       if ((l.tanggal || '').startsWith(year)) s.tahunIni++;
       const aktif = l.status !== 'selesai' && !l.batal && !isKonsep(l);
       if (aktif) s.belumSelesai++;
-      if (aktif && l.tenggat && l.tenggat <= limit) s.tenggatDekat++;
+      if (l.ruang === 'kerjasama') {
+        const b = statusBerlaku(l);
+        if (b === 'segera') s.segeraHabis = (s.segeraHabis || 0) + 1;
+        else if (b === 'habis') s.sudahHabis = (s.sudahHabis || 0) + 1;
+      } else if (aktif && l.tenggat && l.tenggat <= limit) s.tenggatDekat++;
+      const bln = (l.jenis === 'masuk' && l.tanggalDiterima ? l.tanggalDiterima : l.tanggal || '').slice(0, 7);
+      if (bulanSet.has(bln) && !l.batal && !isKonsep(l)) perBulan[bln][l.jenis] = (perBulan[bln][l.jenis] || 0) + 1;
       for (const f of l.files) s.totalBytes += f.size || 0;
     }
+    s.perBulan = Object.entries(perBulan).map(([bulan, v]) => ({ bulan, ...v }));
     s.lastSync = this.lastSync;
     s.pendingSync = this._dirty;
     s.dipindah = this.movedInfo();
@@ -841,6 +859,41 @@ class LetterStore {
       f.driveId = driveId;
       f.driveAt = now();
       owner.updatedAt = now();
+    });
+  }
+
+  /** Surat lain (belum dibatalkan) dengan nomor surat yang sama, untuk peringatan nomor ganda. */
+  findNomor(nomor, { ruang = null, jenis = null, kecuali = null } = {}) {
+    const key = String(nomor || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!key || key.startsWith('(')) return [];
+    return this.letters.filter((l) => l.id !== kecuali && !l.batal && (!ruang || l.ruang === ruang) && (!jenis || l.jenis === jenis)
+      && String(l.nomor || '').trim().toLowerCase().replace(/\s+/g, '') === key);
+  }
+
+  /**
+   * MOU/PKS yang masa berlakunya tinggal 30 atau 7 hari (atau kurang) dan belum diingatkan
+   * untuk tahap itu. Sekali per hari untuk semua perangkat.
+   */
+  async claimBerlaku(date = localDate()) {
+    return this.mutate(() => {
+      if (this.meta.berlakuTerakhir === date) return null;
+      this.meta.berlakuTerakhir = date;
+      const sudah = this.meta.berlakuDiingatkan || {};
+      const out = [];
+      for (const l of this.letters) {
+        if (l.ruang !== 'kerjasama' || l.batal || !l.tenggat || l.tenggat < date) continue;
+        const sisa = Math.round((new Date(`${l.tenggat}T00:00:00Z`) - new Date(`${date}T00:00:00Z`)) / 86400000);
+        const tahap = sisa <= 7 ? 7 : sisa <= 30 ? 30 : 0;
+        if (!tahap) continue;
+        const key = `${l.id}|${l.tenggat}`;
+        if (sudah[key] && sudah[key] <= tahap) continue;
+        sudah[key] = tahap;
+        out.push({ letter: l, sisa, tahap });
+      }
+      // Bersihkan catatan untuk surat yang sudah habis masa berlakunya atau dihapus.
+      for (const k of Object.keys(sudah)) { const [id, t] = k.split('|'); if (t < date || !this.get(id)) delete sudah[k]; }
+      this.meta.berlakuDiingatkan = sudah;
+      return out.sort((a, b) => a.sisa - b.sisa);
     });
   }
 
@@ -1137,6 +1190,13 @@ class LetterStore {
   }
 }
 
+/** Masa berlaku MOU/PKS (tenggat surat kerjasama): aktif, segera (<= 30 hari), habis. */
+function statusBerlaku(l, today = localDate()) {
+  if (!l.tenggat) return 'aktif';
+  if (l.tenggat < today) return 'habis';
+  return l.tenggat <= addDays(today, 30) ? 'segera' : 'aktif';
+}
+
 function addDays(dateStr, n) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -1238,6 +1298,6 @@ installAlur(LetterStore);
 require('./koneksi').installKoneksi(LetterStore);
 
 module.exports = {
-  LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword,
+  LetterStore, validate, caption, readRemoteIndex, localDate, addDays, hashPassword, statusBerlaku,
   INDEX_FILENAME, ROLES, RANK, RUANG, ruangAkses, STATUS, httpError,
 };

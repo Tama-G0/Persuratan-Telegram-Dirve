@@ -38,6 +38,7 @@ function kop(settings) {
 }
 
 function renderAgenda({ items, filters, settings, user }) {
+  if (filters.ruang === 'kerjasama') return renderKerjasama({ items, filters, settings, user });
   const jenis = filters.jenis === 'masuk' ? 'Surat Masuk' : filters.jenis === 'keluar' ? 'Surat Keluar' : 'Surat Masuk & Keluar';
   const periode = filters.dari || filters.sampai ? `Periode ${tgl(filters.dari) || '…'} s.d. ${tgl(filters.sampai) || '…'}` : 'Semua periode';
   const rows = items.map((l, i) => `<tr>
@@ -56,6 +57,26 @@ ${filters.jenis !== 'keluar' ? '<th>Diterima</th>' : ''}<th>Pengirim / Tujuan</t
 <tbody>${rows || '<tr><td colspan="12" style="text-align:center">Tidak ada surat</td></tr>'}</tbody></table>
 <p style="font-size:9pt;margin-top:10px">Dicetak ${esc(new Date().toLocaleString('id-ID'))} oleh ${esc(user.nama || user.username)}</p>`;
   return page({ title: `Buku Agenda ${jenis}`, body, landscape: true });
+}
+
+/** Laporan MOU/PKS: jenis, nomor & tanggal, mitra, perihal, masa berlaku. */
+function renderKerjasama({ items, filters, settings, user }) {
+  const { statusBerlaku } = require('./store');
+  const LBL = { aktif: 'Aktif', segera: 'Segera habis', habis: 'Habis' };
+  const st = (l) => (!l.tenggat ? '-' : LBL[statusBerlaku(l)]);
+  const judul = filters.kategori === 'mou' ? 'MOU' : filters.kategori === 'pks' ? 'PKS' : 'MOU & PKS';
+  const periode = filters.dari || filters.sampai ? `Periode ${tgl(filters.dari) || '…'} s.d. ${tgl(filters.sampai) || '…'}` : 'Semua periode';
+  const rows = items.map((l, i) => `<tr><td>${i + 1}</td><td>${esc((l.kategori || '-').toUpperCase())}</td>
+    <td>${esc(l.nomor)}<br>${esc(tgl(l.tanggal))}</td><td>${esc(l.pihak)}</td><td>${esc(l.perihal)}</td>
+    <td>${esc(tgl(l.tenggat) || '-')}</td><td>${l.batal ? 'Batal' : esc(st(l))}</td><td>${esc(l.pencatat || '')}</td></tr>`).join('');
+  const per = items.reduce((a, l) => { const k = st(l); a[k] = (a[k] || 0) + 1; return a; }, {});
+  const body = `${kop(settings)}
+<h1>Laporan Kerjasama ${esc(judul)}</h1>
+<p class="sub">${esc(periode)} · ${items.length} dokumen (aktif ${per.Aktif || 0}, segera habis ${per['Segera habis'] || 0}, habis ${per.Habis || 0})</p>
+<table><thead><tr><th>No</th><th>Jenis</th><th>Nomor &amp; Tanggal</th><th>Mitra Kerjasama</th><th>Perihal</th><th>Masa Berlaku s/d</th><th>Status</th><th>Dicatat oleh</th></tr></thead>
+<tbody>${rows || '<tr><td colspan="8" style="text-align:center">Tidak ada dokumen</td></tr>'}</tbody></table>
+<p style="font-size:9pt;margin-top:10px">Dicetak ${esc(new Date().toLocaleString('id-ID'))} oleh ${esc(user.nama || user.username)}</p>`;
+  return page({ title: `Laporan Kerjasama ${judul}`, body, landscape: true });
 }
 
 function renderDisposisi({ letter: l, settings, users }) {
