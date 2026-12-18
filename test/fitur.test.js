@@ -128,8 +128,10 @@ test('password sementara dari admin wajib diganti sebelum memakai aplikasi', asy
 
 test('tempat sampah: nomor terpakai diberi nomor baru saat dipulihkan; kedaluwarsa dihapus otomatis', async () => {
   const a = await add('umum', { nomor: 'TS/1', perihal: 'Akan dihapus' });
-  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' }, 'umum')).status, 403); // admin umum tidak bisa hapus
-  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' })).status, 200);
+  const lain = await add('admin', { nomor: 'TS/0', perihal: 'Dicatat admin' });
+  assert.strictEqual((await req(`/api/letters/${lain.id}`, { method: 'DELETE' }, 'umum')).status, 403); // bukan catatannya
+  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' }, 'umum')).status, 200); // catatannya sendiri
+  assert.ok((await (await req('/api/sampah', {}, 'umum')).json()).items.some((x) => x.id === a.id));
   const b = await add('umum', { nomor: 'TS/2', perihal: 'Mengisi nomor kosong' });
   assert.strictEqual(b.no, a.no);
   // Sinkron antarperangkat: surat di sampah tetap di sampah setelah digabung.

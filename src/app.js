@@ -366,7 +366,7 @@ function createApp({ store, config, backupFetch }) {
   });
 
   api.delete('/letters/:id', allow('tulis'), async (req, res) => {
-    if (!akses.canDeleteLetter(req.user, letterFor(req))) throw forbid('Menghapus surat hanya bisa dilakukan Admin atau Super Admin');
+    if (!akses.canDeleteLetter(req.user, letterFor(req))) throw forbid('Surat ini hanya bisa dihapus pencatatnya (Admin Umum/Prodi), Admin, atau Super Admin');
     const { warning } = await store.remove(req.params.id, who(req));
     res.json({ ok: true, warning });
   });

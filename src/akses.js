@@ -60,7 +60,10 @@ function canEditLetter(u, l) {
 
 function canDeleteLetter(u, l) {
   if (!u) return false;
-  return PENGELOLA.includes(u.role) || (u.role === 'admin_kerjasama' && l.ruang === 'kerjasama');
+  if (PENGELOLA.includes(u.role)) return true;
+  if (u.role === 'admin_kerjasama') return l.ruang === 'kerjasama';
+  // Admin Umum dan Admin Prodi: surat yang mereka catat sendiri (masuk tempat sampah, bisa dipulihkan).
+  return ['admin_umum', 'admin_prodi'].includes(u.role) && isPencatat(u, l);
 }
 
 /** Menyetujui konsep surat keluar. */

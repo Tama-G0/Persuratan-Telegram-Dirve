@@ -53,14 +53,16 @@ test('Admin Prodi hanya melihat surat unitnya; yang lain melihat semua surat umu
   assert.strictEqual((await (await req('/api/stats', {}, 'asp')).json()).total, 1);
 });
 
-test('ubah hanya oleh pencatat/Admin, hapus hanya Admin', async () => {
+test('ubah hanya oleh pencatat/Admin; hapus oleh Admin atau Admin Umum/Prodi pencatatnya', async () => {
   let r = await req(`/api/letters/${sUmum.id}`, json('PUT', { perihal: 'Diubah staf' }), 'staf1');
   assert.strictEqual(r.status, 403);
   r = await req(`/api/letters/${sUmum.id}`, json('PUT', { perihal: 'Diubah pencatat' }), 'umum');
   assert.strictEqual(r.status, 200);
   assert.strictEqual((await r.json()).bisa.ubah, true);
   assert.strictEqual((await req(`/api/letters/${sUmum.id}`, json('PUT', { status: 'diproses' }), 'staf1')).status, 200, 'status boleh');
-  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, { method: 'DELETE' }, 'umum')).status, 403);
+  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, { method: 'DELETE' }, 'staf1')).status, 403);
+  assert.strictEqual((await req(`/api/letters/${sUmum.id}`, {}, 'umum').then((x) => x.json())).bisa.hapus, true);
+  assert.strictEqual((await req(`/api/letters/${sAsp.id}`, { method: 'DELETE' }, 'tiprodi')).status, 404); // prodi lain
   const l = (await (await req(`/api/letters/${sUmum.id}`, {}, 'staf1')).json());
   assert.deepStrictEqual([l.bisa.ubah, l.bisa.hapus], [false, false]);
   assert.strictEqual((await req(`/api/letters/${sUmum.id}`, {}, 'admin').then((x) => x.json())).bisa.hapus, true);

@@ -92,7 +92,7 @@
     $('#nav-setuju').classList.toggle('hidden', !penyetuju);
     $('#st-setuju-card').classList.toggle('hidden', !penyetuju);
     $('#tg-btn').classList.toggle('hidden', !can('lihat'));
-    $('#sampah-btn').classList.toggle('hidden', !['superadmin', 'admin', 'admin_kerjasama'].includes(user.role));
+    $('#sampah-btn').classList.toggle('hidden', !['superadmin', 'admin', 'admin_kerjasama', 'admin_umum', 'admin_prodi'].includes(user.role));
     $('#notif-panel').classList.add('hidden');
     loadNotif().catch(() => {});
     $('#side-surat-title').textContent = user.role === 'admin_kerjasama' ? 'Surat Kerjasama' : 'Surat';
