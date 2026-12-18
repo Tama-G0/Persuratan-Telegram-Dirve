@@ -90,6 +90,7 @@ function createApp({ store, config, backupFetch }) {
   const withNama = (l, u) => ({
     ...l,
     pencatat: namaUser(l.createdBy),
+    disposisi: (l.disposisi || []).map((d) => (d.dibaca ? { ...d, dibacaOleh: Object.entries(d.dibaca).sort((a, b) => a[1].localeCompare(b[1])).map(([k, at]) => ({ nama: namaUser(k), at })) } : d)),
     ...(u ? { bisa: {
       ubah: akses.canEditLetter(u, l), hapus: akses.canDeleteLetter(u, l), untukSaya: akses.disposisiUntuk(u, l).map((d) => d.id),
       hapusDisposisi: (l.disposisi || []).filter((d) => akses.canDeleteDisposisi(u, d)).map((d) => d.id),
@@ -304,6 +305,64 @@ function createApp({ store, config, backupFetch }) {
     // Unit surat hanya bisa diubah Admin/Super Admin.
     if (body.unit !== undefined) { if (['superadmin', 'admin'].includes(req.user.role)) opts.unit = body.unit; delete body.unit; }
     res.json(withNama(await store.update(req.params.id, body, who(req), opts), req.user));
+  });
+
+  // Disposisi untuk saya ditandai sudah dibaca saat surat dibuka.
+  api.post('/letters/:id/dibaca', async (req, res) => {
+    const l = letterFor(req);
+    const ids = akses.disposisiUntuk(req.user, l).map((d) => d.id);
+    const out = ids.length ? await store.markDibaca(l.id, req.user, ids) : l;
+    res.json(withNama(out || l, req.user));
+  });
+
+  // Tempat sampah: surat yang dihapus bisa dipulihkan selama 30 hari.
+  const sampahFor = (req) => {
+    const l = store.getSampah(req.params.id);
+    if (!l || !canSeeLetter(req.user, l) || !akses.canDeleteLetter(req.user, l)) { const e = new Error('Surat tidak ada di tempat sampah'); e.status = 404; throw e; }
+    return l;
+  };
+  api.get('/sampah', allow('tulis'), (req, res) => {
+    const items = store.sampah.filter((l) => canSeeLetter(req.user, l) && akses.canDeleteLetter(req.user, l))
+      .sort((a, b) => b.dihapus.at.localeCompare(a.dihapus.at))
+      .map((l) => ({ id: l.id, agenda: l.agenda, no: l.no, jenis: l.jenis, nomor: l.nomor, perihal: l.perihal, pihak: l.pihak, tanggal: l.tanggal, ruang: l.ruang, kategori: l.kategori || '', berkas: l.files.length, dihapus: { at: l.dihapus.at, oleh: namaUser(l.dihapus.by) } }));
+    res.json({ items, hariSimpan: 30, bisaHapusPermanen: req.user.role === 'superadmin' });
+  });
+  api.post('/sampah/:id/pulihkan', allow('tulis'), async (req, res) => {
+    sampahFor(req);
+    res.json(withNama(await store.restore(req.params.id, who(req)), req.user));
+  });
+  api.delete('/sampah/:id', allow('tulis'), async (req, res) => {
+    sampahFor(req);
+    if (req.user.role !== 'superadmin') throw forbid('Hapus permanen hanya bisa dilakukan Super Admin');
+    const { warning } = await store.purge(req.params.id, who(req));
+    res.json({ ok: true, warning });
+  });
+
+  // Lonceng notifikasi: hal yang menunggu tindakan pengguna ini.
+  api.get('/notifikasi', (req, res) => {
+    const u = req.user;
+    const me = String(u.username).toLowerCase();
+    const items = [];
+    if (CAN.lihat.includes(u.role)) {
+      for (const l of store.letters) {
+        if (l.batal || !canSeeLetter(u, l)) continue;
+        for (const d of akses.disposisiUntuk(u, l)) {
+          if (d.status === 'selesai' || (d.dibaca && d.dibaca[me])) continue;
+          items.push({ jenis: 'disposisi', letterId: l.id, at: d.at, judul: `Disposisi baru dari ${namaUser(d.by)}`, isi: l.sifat === 'rahasia' ? `${l.agenda} (rahasia)` : `${l.perihal} · ${d.instruksi}` });
+        }
+        if (l.persetujuan && l.persetujuan.status === 'menunggu' && akses.canApproveKonsep(u, l)) {
+          items.push({ jenis: 'konsep', letterId: l.id, at: l.persetujuan.diajukan || l.createdAt, judul: `Konsep surat keluar dari ${namaUser(l.createdBy)}`, isi: l.perihal });
+        }
+      }
+    }
+    const pejabat = store.settings.pejabatUser;
+    for (const c of store.cuti || []) {
+      const atasan = c.status === 'menunggu atasan' && (c.atasanUser ? String(c.atasanUser).toLowerCase() === me : u.role === 'pimpinan');
+      const pj = c.status === 'menunggu pejabat' && (pejabat ? String(pejabat).toLowerCase() === me : u.role === 'pimpinan');
+      if (atasan || pj) items.push({ jenis: 'cuti', cutiId: c.id, at: c.updatedAt || c.createdAt, judul: `Cuti ${c.nama} menunggu ${atasan ? 'pertimbangan Anda' : 'keputusan Anda'}`, isi: `${c.nomor || ''} · ${c.lama || ''} ${c.satuan || ''}`.trim() });
+    }
+    items.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    res.json({ jumlah: items.length, items: items.slice(0, 30) });
   });
 
   api.delete('/letters/:id', allow('tulis'), async (req, res) => {

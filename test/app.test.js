@@ -267,11 +267,26 @@ test('indeks disinkronkan ke Telegram dan bisa dipulihkan di server baru', async
   assert.ok(!tg.state.messages.has(oldIndex), 'indeks lama dihapus');
 });
 
-test('hapus surat menghapus semua berkasnya di Telegram', async () => {
+test('hapus surat: ke tempat sampah, bisa dipulihkan, lalu hapus permanen menghapus berkas di Telegram', async () => {
   const l = store.get(firstId);
   assert.strictEqual((await req(`/api/letters/${firstId}`, { method: 'DELETE' })).status, 200);
-  for (const f of l.files) assert.ok(!tg.state.messages.has(f.messageId));
   assert.strictEqual((await req(`/api/letters/${firstId}`)).status, 404);
+  for (const f of l.files) assert.ok(tg.state.messages.has(f.messageId)); // berkas masih ada selama di sampah
+  let sampah = await (await req('/api/sampah')).json();
+  assert.deepStrictEqual(sampah.items.map((x) => x.id), [firstId]);
+  // Dipulihkan: kembali ke daftar dengan No. urut yang sama.
+  let r = await req(`/api/sampah/${firstId}/pulihkan`, { method: 'POST' });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual((await r.json()).agenda, l.agenda);
+  assert.strictEqual((await req(`/api/letters/${firstId}`)).status, 200);
+  // Hapus lagi, lalu hapus permanen.
+  await req(`/api/letters/${firstId}`, { method: 'DELETE' });
+  r = await req(`/api/sampah/${firstId}`, { method: 'DELETE' });
+  assert.strictEqual(r.status, 200);
+  for (const f of l.files) assert.ok(!tg.state.messages.has(f.messageId));
+  sampah = await (await req('/api/sampah')).json();
+  assert.strictEqual(sampah.items.length, 0);
+  assert.ok(store.deleted[firstId]);
 });
 
 test('data versi lama (satu berkas, satu akun) dimigrasi otomatis', () => {

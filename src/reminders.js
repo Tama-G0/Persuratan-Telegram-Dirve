@@ -54,6 +54,8 @@ function startReminders({ store, telegram, chatId, intervalMs = 10 * 60 * 1000, 
   }
 
   async function tick() {
+    // Surat di tempat sampah lebih dari 30 hari dihapus permanen.
+    if (store.sampah && store.sampah.length) await store.purgeExpired(30).catch((e) => logger.warn(`[sampah] ${e.message}`));
     try {
       const hour = new Date().getHours();
       if (!store.settings.pengingatAktif || hour < (store.settings.pengingatJam ?? 7)) return;

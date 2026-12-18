@@ -438,3 +438,27 @@ th.sortable:hover { color: var(--primary); }
 #statistik-view > .card + .card { margin-top: 16px; }
 .chart-table td.right, .chart-table th.right { text-align: right; }
 .chart-table tr.total td { border-top: 2px solid var(--line); }
+/* Lonceng notifikasi */
+.notif-wrap { position: relative; }
+.notif-btn { position: relative; font-size: 16px; line-height: 1; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 99px; width: 36px; height: 32px; cursor: pointer; }
+.notif-btn:hover { background: rgba(255,255,255,.3); }
+.notif-n { position: absolute; top: -5px; right: -5px; background: #ef4444; color: #fff; font-size: 10.5px; font-weight: 700; min-width: 18px; height: 18px; border-radius: 99px; display: grid; place-items: center; padding: 0 4px; border: 2px solid #0b6fd0; }
+.notif-panel { position: absolute; right: 0; top: 42px; width: min(380px, 92vw); background: #fff; color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 40px rgba(15, 30, 60, .22); z-index: 60; overflow: hidden; }
+.notif-head { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.notif-list { max-height: 60vh; overflow: auto; }
+.notif-item { display: flex; gap: 10px; width: 100%; text-align: left; font: inherit; background: #fff; border: 0; border-bottom: 1px solid #eef1f6; padding: 10px 14px; cursor: pointer; }
+.notif-item:hover { background: #f3f7fd; }
+.notif-item .ni { width: 28px; height: 28px; flex: none; border-radius: 50%; background: #eef5ff; display: grid; place-items: center; }
+.notif-item b { display: block; font-size: 13px; }
+.notif-item small { display: block; font-size: 12px; color: #4a5468; }
+.notif-item small.muted { color: var(--muted); font-size: 11px; }
+.notif-empty { padding: 18px 14px; margin: 0; text-align: center; }
+/* Status dibaca disposisi */
+.dispo .meta.baca { color: var(--muted); }
+.dispo .meta.baca.sudah { color: #1f7a55; }
+/* Bantuan */
+.help details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; background: #fbfcfe; }
+.help summary { cursor: pointer; font-weight: 600; }
+.help details[open] summary { margin-bottom: 6px; }
+.help ol { margin: 6px 0; padding-left: 20px; }
+.help p { margin: 6px 0; }

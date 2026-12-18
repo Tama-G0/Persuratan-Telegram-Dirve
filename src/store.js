@@ -94,7 +94,8 @@ class LetterStore {
     this.log = logger;
     this.letters = [];
     this.cuti = [];
-    this.deleted = {}; // { id: waktu dihapus }
+    this.deleted = {}; // { id: waktu dihapus permanen }
+    this.sampah = []; // surat yang dihapus (bisa dipulihkan selama 30 hari)
     this.counters = {}; // { "masuk-2026": 12, "nomor-keluar-2026": 3 }
     this.users = {}; // { username_kecil: { username, nama, role, salt, hash, updatedAt, deletedAt } }
     this.settings = { ...DEFAULT_SETTINGS };
@@ -134,6 +135,7 @@ class LetterStore {
   static normalize(data) {
     const d = { ...data };
     d.letters = (Array.isArray(d.letters) ? d.letters : []).map((l) => normalizeLetter({ ...l }));
+    d.sampah = (Array.isArray(d.sampah) ? d.sampah : []).map((l) => normalizeLetter({ ...l }));
     d.cuti = (Array.isArray(d.cuti) ? d.cuti : []).map((c) => normalizeCuti(c));
     d.users = { ...(d.users || {}) };
     if (d.account && !Object.keys(d.users).length) {
@@ -160,6 +162,7 @@ class LetterStore {
   _apply(raw) {
     const data = LetterStore.normalize(raw);
     this.letters = data.letters;
+    this.sampah = data.sampah;
     this.cuti = data.cuti;
     this.deleted = data.deleted;
     this.counters = data.counters;
@@ -182,13 +185,14 @@ class LetterStore {
       activity: this.activity,
       deleted: this.deleted,
       letters: this.letters,
+      sampah: this.sampah,
       cuti: this.cuti,
     };
   }
 
   _fingerprint(data) {
     const d = data ? LetterStore.normalize(data) : this._serialize();
-    return JSON.stringify([d.letters, d.cuti, d.deleted, d.counters, d.users, d.settings, d.meta, d.activity]);
+    return JSON.stringify([d.letters, d.cuti, d.deleted, d.counters, d.users, d.settings, d.meta, d.activity, d.sampah]);
   }
 
   /**
@@ -202,7 +206,8 @@ class LetterStore {
     for (const [id, at] of Object.entries(this.deleted)) if (!deleted[id] || deleted[id] < at) deleted[id] = at;
     const newer = (a, b) => (!b || (a.updatedAt || '') > (b.updatedAt || '') ? a : b);
     const byId = new Map();
-    for (const l of [...remote.letters, ...this.letters]) byId.set(l.id, newer(l, byId.get(l.id)));
+    // Surat aktif dan surat di tempat sampah digabung per id; versi terbaru menentukan tempatnya.
+    for (const l of [...remote.letters, ...remote.sampah, ...this.letters, ...this.sampah]) byId.set(l.id, newer(l, byId.get(l.id)));
     const counters = { ...remote.counters };
     for (const [k, v] of Object.entries(this.counters)) counters[k] = Math.max(counters[k] || 0, v);
     const users = { ...remote.users };
@@ -210,7 +215,9 @@ class LetterStore {
     const meta = { ...remote.meta };
     for (const [k, v] of Object.entries(this.meta)) if (!meta[k] || String(v) > String(meta[k])) meta[k] = v;
 
-    this.letters = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
+    const semua = [...byId.values()].filter((l) => !deleted[l.id] || deleted[l.id] < (l.updatedAt || ''));
+    this.letters = semua.filter((l) => !l.dihapus);
+    this.sampah = semua.filter((l) => l.dihapus);
     const cutiById = new Map();
     for (const c of [...remote.cuti, ...this.cuti]) cutiById.set(c.id, newer(c, cutiById.get(c.id)));
     this.cuti = [...cutiById.values()].filter((c) => !deleted[c.id] || deleted[c.id] < (c.updatedAt || ''));
@@ -995,13 +1002,56 @@ class LetterStore {
     }
   }
 
+  /**
+   * Menghapus surat: dipindah ke tempat sampah (berkas di Telegram tetap ada) dan
+   * bisa dipulihkan selama 30 hari. Setelah itu dihapus permanen.
+   */
   async remove(id, user = null) {
     const letter = await this.mutate(() => {
       const idx = this.letters.findIndex((l) => l.id === id);
       if (idx === -1) throw httpError(404, 'Surat tidak ditemukan');
       const [l] = this.letters.splice(idx, 1);
+      l.dihapus = { at: now(), by: user || null };
+      l.updatedAt = l.dihapus.at;
+      this.sampah.push(l);
+      this._log(user, 'surat dihapus', `${l.agenda} ${l.nomor} — ${l.perihal} (ke tempat sampah)`);
+      return l;
+    });
+    return { letter, warning: null };
+  }
+
+  getSampah(id) {
+    return this.sampah.find((l) => l.id === id) || null;
+  }
+
+  /** Memulihkan surat dari tempat sampah. Bila No. urutnya sudah dipakai surat lain, diberi nomor baru. */
+  restore(id, user = null) {
+    return this.mutate(() => {
+      const idx = this.sampah.findIndex((l) => l.id === id);
+      if (idx === -1) throw httpError(404, 'Surat tidak ada di tempat sampah');
+      const [l] = this.sampah.splice(idx, 1);
+      delete l.dihapus;
+      if (l.no && this.letters.some((x) => x.jenis === l.jenis && x.ruang === l.ruang && x.tahun === l.tahun && (x.buku || '') === (l.buku || '') && x.no === l.no)) {
+        const lama = l.agenda;
+        Object.assign(l, this._nextAgenda(l.jenis, l.tahun, l.ruang, l.buku || ''));
+        l.history.push({ at: now(), by: user || null, aksi: 'nomor urut baru saat dipulihkan', detail: `${lama} → ${l.agenda}` });
+      }
+      l.updatedAt = now();
+      l.history.push({ at: l.updatedAt, by: user || null, aksi: 'dipulihkan dari tempat sampah' });
+      this.letters.push(l);
+      this._log(user, 'surat dipulihkan', `${l.agenda} ${l.nomor} — ${l.perihal}`);
+      return l;
+    });
+  }
+
+  /** Menghapus permanen surat di tempat sampah beserta berkasnya di Telegram. */
+  async purge(id, user = null, { otomatis = false } = {}) {
+    const letter = await this.mutate(() => {
+      const idx = this.sampah.findIndex((l) => l.id === id);
+      if (idx === -1) throw httpError(404, 'Surat tidak ada di tempat sampah');
+      const [l] = this.sampah.splice(idx, 1);
       this.deleted[id] = now();
-      this._log(user, 'surat dihapus', `${l.agenda} ${l.nomor} — ${l.perihal}`);
+      this._log(user, otomatis ? 'sampah dikosongkan otomatis' : 'surat dihapus permanen', `${l.agenda} ${l.nomor} — ${l.perihal}`);
       return l;
     });
     let warning = null;
@@ -1013,6 +1063,33 @@ class LetterStore {
       });
     }
     return { letter, warning };
+  }
+
+  /** Menghapus permanen surat yang sudah lebih dari `days` hari di tempat sampah. */
+  async purgeExpired(days = 30) {
+    const batas = new Date(Date.now() - days * 86400000).toISOString();
+    const lama = this.sampah.filter((l) => l.dihapus && l.dihapus.at < batas).map((l) => l.id);
+    for (const id of lama) await this.purge(id, null, { otomatis: true }).catch(() => {});
+    return lama.length;
+  }
+
+  /** Menandai disposisi untuk pengguna ini sudah dibaca (saat membuka surat). */
+  markDibaca(id, u, disposisiIds) {
+    return this.mutate(() => {
+      const l = this.get(id);
+      if (!l) return null;
+      const me = String(u.username).toLowerCase();
+      let n = 0;
+      for (const d of l.disposisi) {
+        if (!disposisiIds.includes(d.id)) continue;
+        d.dibaca = d.dibaca || {};
+        if (d.dibaca[me]) continue;
+        d.dibaca[me] = now();
+        n++;
+      }
+      if (n) l.updatedAt = now();
+      return l;
+    });
   }
 
   /** Mengisi unit surat lama (yang belum punya unit) dari unit pencatatnya saat ini. */

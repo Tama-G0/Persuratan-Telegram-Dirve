@@ -92,6 +92,9 @@
     $('#nav-setuju').classList.toggle('hidden', !penyetuju);
     $('#st-setuju-card').classList.toggle('hidden', !penyetuju);
     $('#tg-btn').classList.toggle('hidden', !can('lihat'));
+    $('#sampah-btn').classList.toggle('hidden', !['superadmin', 'admin', 'admin_kerjasama'].includes(user.role));
+    $('#notif-panel').classList.add('hidden');
+    loadNotif().catch(() => {});
     $('#side-surat-title').textContent = user.role === 'admin_kerjasama' ? 'Surat Kerjasama' : 'Surat';
     state.ruang = ''; state.jenis = ''; state.page = 1;
     // Filter dari sesi akun sebelumnya tidak terbawa.
@@ -656,6 +659,11 @@
     state.currentFile = null;
     renderDetail(l);
     ddlg.showModal();
+    // Disposisi untuk saya yang belum dibaca: tandai sudah dibaca.
+    const me = state.me.username.toLowerCase();
+    if (l.disposisi.some((d) => (l.bisa && (l.bisa.untukSaya || []).includes(d.id)) && !(d.dibaca && d.dibaca[me]))) {
+      api(`/letters/${encodeURIComponent(id)}/dibaca`, { method: 'POST' }).then((x) => { if (state.current && state.current.id === x.id) renderDetail(x); loadNotif().catch(() => {}); }).catch(() => {});
+    }
   }
 
   function renderDetail(l) {
@@ -696,6 +704,7 @@
         <div class="head"><b>➡ ${esc(d.kepada)}</b>${l.bisa && (l.bisa.untukSaya || []).includes(d.id) ? '<span class="badge ks">untuk Anda</span>' : ''}<span class="badge st-${d.status === 'proses' ? 'diproses' : d.status === 'belum' ? 'baru' : 'selesai'}">${esc(d.status)}</span>${l.bisa && (l.bisa.hapusDisposisi || []).includes(d.id) ? '<button type="button" class="x dispo-del" data-ddel title="Hapus disposisi ini (salah tujuan)">✕</button>' : ''}</div>
         <div>${esc(d.instruksi)}</div>
         <div class="meta">oleh ${esc(d.by || '-')} · ${esc(fmtTime(d.at))}${d.batas ? ` · batas ${esc(fmtDate(d.batas))}` : ''}</div>
+        <div class="meta baca ${d.dibacaOleh && d.dibacaOleh.length ? 'sudah' : ''}">${d.dibacaOleh && d.dibacaOleh.length ? `✓✓ Dibaca ${d.dibacaOleh.map((x) => `${esc(x.nama)} (${esc(fmtTime(x.at))})`).join(', ')}` : '✓ Belum dibaca'}</div>
         ${d.catatan ? `<div class="meta">Catatan: ${esc(d.catatan)}</div>` : ''}
         ${canDispo ? `<div class="edit">
           <select data-dstatus>${['belum', 'proses', 'selesai'].map((s) => `<option ${s === d.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
@@ -946,11 +955,11 @@
   $('#detail-print').addEventListener('click', () => window.open(`/cetak/disposisi/${encodeURIComponent(state.current.id)}`, '_blank'));
   $('#detail-delete').addEventListener('click', async () => {
     const l = state.current;
-    if (!confirm(`Hapus ${noLabel(l)} (${l.nomor})? Semua berkasnya di Telegram juga akan dihapus.\n\nSaran: untuk surat yang tidak jadi dipakai, gunakan "Batalkan surat" agar nomornya tetap tercatat.`)) return;
+    if (!confirm(`Hapus ${noLabel(l)} (${l.nomor})?\n\nSurat dipindah ke Tempat Sampah dan bisa dipulihkan selama 30 hari.\n\nSaran: untuk surat yang tidak jadi dipakai, gunakan "Batalkan surat" agar nomornya tetap tercatat.`)) return;
     try {
       const r = await api(`/letters/${encodeURIComponent(l.id)}`, { method: 'DELETE' });
       ddlg.close();
-      toast(r.warning || 'Surat dihapus', !!r.warning);
+      toast(r.warning || 'Surat dipindah ke Tempat Sampah', !!r.warning);
       await Promise.all([loadLetters(), loadStats()]);
     } catch (err) { toast(err.message, true); }
   });
@@ -1297,6 +1306,74 @@
       if (wajib && d._selesai) { d._selesai(); d._selesai = null; }
     } catch (err) { $('#password-error').textContent = err.message; }
   });
+
+  // ---------- lonceng notifikasi ----------
+  const NOTIF_ICON = { disposisi: '➡', konsep: '✅', cuti: '📝' };
+  async function loadNotif() {
+    if (!state.me) return;
+    const r = await api('/notifikasi');
+    const n = $('#notif-n');
+    n.textContent = r.jumlah > 9 ? '9+' : String(r.jumlah);
+    n.classList.toggle('hidden', !r.jumlah);
+    $('#notif-list').innerHTML = r.items.length ? r.items.map((x) => `
+      <button type="button" class="notif-item" data-jenis="${esc(x.jenis)}" data-id="${esc(x.letterId || x.cutiId)}">
+        <span class="ni">${NOTIF_ICON[x.jenis] || '•'}</span>
+        <span><b>${esc(x.judul)}</b><small>${esc(x.isi || '')}</small><small class="muted">${esc(fmtTime(x.at))}</small></span>
+      </button>`).join('') : '<p class="muted notif-empty">Tidak ada yang menunggu. 👍</p>';
+  }
+  setInterval(() => { if (state.me) loadNotif().catch(() => {}); }, 30000);
+  $('#notif-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const p = $('#notif-panel');
+    p.classList.toggle('hidden');
+    $('#notif-btn').setAttribute('aria-expanded', String(!p.classList.contains('hidden')));
+    if (!p.classList.contains('hidden')) loadNotif().catch(() => {});
+  });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.notif-wrap')) $('#notif-panel').classList.add('hidden'); });
+  $('#notif-list').addEventListener('click', (e) => {
+    const b = e.target.closest('.notif-item');
+    if (!b) return;
+    $('#notif-panel').classList.add('hidden');
+    if (b.dataset.jenis === 'cuti') { showView('cuti'); openCutiDetail(b.dataset.id); } else openDetail(b.dataset.id);
+  });
+
+  // ---------- tempat sampah ----------
+  async function loadSampah() {
+    const r = await api('/sampah');
+    $('#sampah-body').innerHTML = r.items.map((l) => {
+      const sisa = Math.max(0, r.hariSimpan - Math.floor((Date.now() - new Date(l.dihapus.at)) / 864e5));
+      return `<tr data-sid="${esc(l.id)}">
+        <td><b class="no">${esc(l.no ?? l.agenda)}</b><div class="sub">${l.jenis === 'masuk' ? 'Masuk' : 'Keluar'}${l.kategori ? ` · ${esc(l.kategori.toUpperCase())}` : ''}</div></td>
+        <td>${esc(l.nomor)}<div class="sub">${esc(fmtDate(l.tanggal))}</div></td>
+        <td>${esc(l.perihal)}<div class="sub">${esc(l.pihak)}</div></td>
+        <td>${esc(fmtTime(l.dihapus.at))}<div class="sub">oleh ${esc(l.dihapus.oleh || '-')} · terhapus permanen dalam ${sisa} hari</div></td>
+        <td class="right nowrap"><button class="btn ghost small" data-pulih>↩ Pulihkan</button>${r.bisaHapusPermanen ? ' <button class="btn danger small" data-permanen>Hapus permanen</button>' : ''}</td></tr>`;
+    }).join('');
+    $('#sampah-empty').classList.toggle('hidden', r.items.length > 0);
+  }
+  $('#sampah-btn').addEventListener('click', async () => {
+    closeMenu();
+    try { await loadSampah(); $('#sampah-dialog').showModal(); } catch (err) { toast(err.message, true); }
+  });
+  $('#sampah-body').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr[data-sid]');
+    if (!tr) return;
+    const id = encodeURIComponent(tr.dataset.sid);
+    try {
+      if (e.target.closest('[data-pulih]')) {
+        const l = await api(`/sampah/${id}/pulihkan`, { method: 'POST' });
+        toast(`Dipulihkan: ${noLabel(l)}`);
+      } else if (e.target.closest('[data-permanen]')) {
+        if (!confirm('Hapus permanen surat ini beserta semua berkasnya di Telegram? Tindakan ini tidak bisa dibatalkan.')) return;
+        const r = await api(`/sampah/${id}`, { method: 'DELETE' });
+        toast(r.warning || 'Surat dihapus permanen', !!r.warning);
+      } else return;
+      await Promise.all([loadSampah(), loadLetters(), loadStats()]);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // ---------- bantuan ----------
+  $('#help-btn').addEventListener('click', () => { closeMenu(); $('#help-dialog').showModal(); });
 
   // ---------- laporan ----------
   const rform = $('#report-form');

@@ -44,6 +44,13 @@
       </div>
       <div class="topbar-right">
         <span id="sync-status" class="sync"></span>
+        <div class="notif-wrap">
+          <button id="notif-btn" class="notif-btn" type="button" title="Notifikasi" aria-label="Notifikasi" aria-expanded="false">🔔<span id="notif-n" class="notif-n hidden"></span></button>
+          <div id="notif-panel" class="notif-panel hidden" role="dialog" aria-label="Notifikasi">
+            <div class="notif-head"><b>Notifikasi</b><span class="muted">hal yang menunggu Anda</span></div>
+            <div id="notif-list" class="notif-list"></div>
+          </div>
+        </div>
         <span class="who"><span id="user-name"></span> <span id="user-role" class="badge"></span></span>
         <button id="logout-top" class="logout-top" type="button" title="Keluar dari akun">⎋ Keluar</button>
       </div>
@@ -84,6 +91,7 @@
           <button id="users-btn" class="side-item" data-perm="kelola">👥 Pengguna</button>
           <button id="settings-btn" class="side-item" data-perm="kelola">⚙ Pengaturan</button>
           <button id="backup-btn" class="side-item" data-perm="kelola">💾 Cadangan &amp; Ekspor Arsip</button>
+          <button id="sampah-btn" class="side-item hidden">🗑 Tempat Sampah</button>
           <button id="activity-btn" class="side-item" data-perm="awasi">🛡 Log Aktivitas</button>
           <button id="koneksi-btn" class="side-item" data-perm="awasi">📡 Koneksi Telegram</button>
         </div>
@@ -91,6 +99,7 @@
           <div class="side-label">Akun</div>
           <button id="tg-btn" class="side-item">🔔 Notifikasi Telegram</button>
           <button id="me-btn" class="side-item">🔑 Ganti Password</button>
+          <button id="help-btn" class="side-item">❓ Bantuan</button>
           <button id="logout-btn" class="side-item danger">🚪 Keluar</button>
         </div>
         <p id="side-versi" class="side-versi"></p>
@@ -520,6 +529,51 @@
         <button type="submit" class="btn primary">Simpan</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Tempat sampah -->
+  <dialog id="sampah-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>🗑 Tempat Sampah</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <p class="muted small-note">Surat yang dihapus disimpan di sini selama <b>30 hari</b> (berkasnya tetap ada di Telegram) dan bisa dipulihkan. Setelah 30 hari surat dihapus permanen secara otomatis.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>No</th><th>Nomor &amp; Tanggal</th><th>Perihal</th><th>Dihapus</th><th></th></tr></thead>
+        <tbody id="sampah-body"></tbody>
+      </table><p id="sampah-empty" class="empty hidden">Tempat sampah kosong.</p></div>
+    </div>
+  </dialog>
+
+  <!-- Bantuan -->
+  <dialog id="help-dialog" class="wide">
+    <div class="dialog-body help">
+      <div class="detail-head"><h2>❓ Bantuan</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <p class="muted">Panduan singkat memakai Sistem Persuratan. Klik judul untuk membuka.</p>
+      <details open><summary>📥 Mencatat surat masuk / keluar</summary>
+        <ol><li>Klik <b>+ Tambah Surat</b>.</li><li>Pilih jenis surat, isi nomor, tanggal, pengirim/tujuan, dan perihal.</li>
+        <li>Unggah berkas surat (PDF/foto). Bisa juga <b>seret &amp; lepas</b> berkas ke kotak berkas.</li>
+        <li>Klik <b>Simpan</b>. No. urut terisi otomatis. Bila nomor surat sudah pernah dicatat, muncul peringatan kuning.</li></ol>
+        <p>Surat keluar bisa memakai <b>nomor otomatis</b>, atau diajukan sebagai <b>konsep</b> ke Pimpinan dulu.</p></details>
+      <details><summary>➡ Disposisi</summary>
+        <ol><li>Buka surat dengan mengklik barisnya.</li><li>Di bagian Disposisi, pilih tujuan (akun atau unit), tulis instruksi atau klik tombol instruksi cepat, lalu isi batas waktu bila perlu.</li>
+        <li>Klik <b>Tambah disposisi</b>. Penerima mendapat notifikasi (lonceng 🔔 dan Telegram bila sudah terhubung).</li></ol>
+        <p>Di bawah tiap disposisi terlihat apakah penerima <b>sudah membacanya</b>. Salah tujuan? Klik ✕ pada disposisi itu.</p></details>
+      <details><summary>📎 Lampiran &amp; ganti berkas</summary>
+        <p>Di jendela detail surat: <b>+ Lampiran</b> untuk menambah berkas, <b>📷 Foto</b> untuk memotret dari HP, dan <b>🔄 Ganti</b> untuk mengunggah ulang berkas yang salah. Berkas juga bisa diseret langsung ke jendela detail.</p></details>
+      <details><summary>🔎 Mencari, menyaring, dan laporan</summary>
+        <p>Ketik di kotak pencarian (nomor, perihal, pengirim, nama, disposisi). Gunakan filter sifat, nama, status, dan rentang tanggal. Klik judul kolom <b>No</b>, <b>Tanggal</b>, atau <b>Perihal</b> untuk mengurutkan, dan pilih 10/25/50 baris per halaman di bawah tabel.</p>
+        <p>Menu <b>🖨 Laporan / Buku Agenda</b> membuka laporan siap cetak atau simpan PDF. <b>Ekspor CSV</b> untuk dibuka di Excel. Menu <b>📊 Statistik Surat</b> menampilkan grafik per bulan.</p></details>
+      <details><summary>🤝 Surat kerjasama (MOU/PKS)</summary>
+        <p>Admin Kerjasama mencatat MOU/PKS dengan <b>masa berlaku</b>. Filter "Segera habis" menampilkan dokumen yang habis dalam 30 hari. Pengingat dikirim ke Telegram pribadi 30 dan 7 hari sebelum habis.</p></details>
+      <details><summary>📝 Surat cuti</summary>
+        <ol><li>Buka menu <b>📝 Surat Cuti</b>, klik <b>Ajukan Cuti</b>, isi formulir, lalu kirim.</li><li>Atasan memberi pertimbangan, lalu pejabat memutuskan. Keduanya mendapat notifikasi di lonceng 🔔.</li><li>Formulir bisa dicetak dari tombol 🖨 Cetak.</li></ol></details>
+      <details><summary>🗑 Menghapus &amp; membatalkan surat</summary>
+        <p>Surat yang tidak jadi dipakai sebaiknya <b>dibatalkan</b> (nomornya tetap tercatat). Surat yang <b>dihapus</b> masuk ke <b>Tempat Sampah</b> dan bisa dipulihkan selama 30 hari.</p></details>
+      <details><summary>🔔 Notifikasi</summary>
+        <p>Lonceng 🔔 di kanan atas menunjukkan disposisi yang belum dibaca, konsep yang perlu disetujui, dan cuti yang menunggu keputusan Anda. Untuk notifikasi di HP, buka menu <b>🔔 Notifikasi Telegram</b> dan hubungkan akun Telegram Anda.</p></details>
+      <details><summary>🔑 Akun &amp; password</summary>
+        <p>Akun dibuat oleh Admin dengan password sementara; saat pertama login Anda diminta membuat password baru. Ganti password kapan saja lewat menu <b>🔑 Ganti Password</b>. Aplikasi keluar otomatis setelah 30 menit tidak dipakai.</p>
+        <p><b>Lupa password?</b> Hubungi Admin atau Super Admin untuk direset.</p></details>
+    </div>
   </dialog>
 
   <!-- Ganti password -->

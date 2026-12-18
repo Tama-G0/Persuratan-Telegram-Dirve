@@ -122,5 +122,42 @@ test('password sementara dari admin wajib diganti sebelum memakai aplikasi', asy
   // Mengganti password sendiri (bukan sementara) tidak memberi tanda.
   r = await req('/api/me/password', json('PUT', { lama: 'rahasia123', baru: 'rahasia456' }), 'umum');
   assert.strictEqual(r.status, 200);
+  cookies.umum = r.headers.get('set-cookie').split(';')[0];
   assert.strictEqual(store.getUser('umum').gantiPassword, undefined);
+});
+
+test('tempat sampah: nomor terpakai diberi nomor baru saat dipulihkan; kedaluwarsa dihapus otomatis', async () => {
+  const a = await add('umum', { nomor: 'TS/1', perihal: 'Akan dihapus' });
+  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' }, 'umum')).status, 403); // admin umum tidak bisa hapus
+  assert.strictEqual((await req(`/api/letters/${a.id}`, { method: 'DELETE' })).status, 200);
+  const b = await add('umum', { nomor: 'TS/2', perihal: 'Mengisi nomor kosong' });
+  assert.strictEqual(b.no, a.no);
+  // Sinkron antarperangkat: surat di sampah tetap di sampah setelah digabung.
+  store._merge(store._serialize());
+  assert.ok(store.getSampah(a.id));
+  const r = await req(`/api/sampah/${a.id}/pulihkan`, { method: 'POST' });
+  const back = await r.json();
+  assert.notStrictEqual(back.no, b.no);
+  assert.ok(back.history.some((h) => h.aksi === 'nomor urut baru saat dipulihkan'));
+  // Hanya Super Admin yang bisa hapus permanen.
+  await req(`/api/letters/${a.id}`, { method: 'DELETE' });
+  store.getSampah(a.id).dihapus.at = '2020-01-01T00:00:00.000Z';
+  assert.strictEqual(await store.purgeExpired(30), 1);
+  assert.strictEqual(store.getSampah(a.id), null);
+});
+
+test('lonceng notifikasi dan tanda dibaca pada disposisi', async () => {
+  const s = await add('admin', { nomor: 'NT/1', perihal: 'Untuk ditindaklanjuti' });
+  let r = await req(`/api/letters/${s.id}/disposisi`, json('POST', { kepadaUser: 'umum', instruksi: 'Mohon ditindaklanjuti' }));
+  assert.strictEqual(r.status, 201, await r.clone().text());
+  let n = await (await req('/api/notifikasi', {}, 'umum')).json();
+  assert.ok(n.items.some((x) => x.jenis === 'disposisi' && x.letterId === s.id));
+  r = await req(`/api/letters/${s.id}/dibaca`, { method: 'POST' }, 'umum');
+  const l = await r.json();
+  assert.strictEqual(l.disposisi[0].dibacaOleh[0].nama, 'Nama umum');
+  n = await (await req('/api/notifikasi', {}, 'umum')).json();
+  assert.ok(!n.items.some((x) => x.letterId === s.id));
+  // Pemberi disposisi melihat siapa yang sudah membaca.
+  const lihat = await (await req(`/api/letters/${s.id}`)).json();
+  assert.strictEqual(lihat.disposisi[0].dibacaOleh.length, 1);
 });
