@@ -65,6 +65,7 @@
           <button class="side-item" data-menu-jenis="masuk">📥 Surat Masuk</button>
           <button class="side-item" data-menu-jenis="keluar">📤 Surat Keluar</button>
           <button class="side-item" id="nav-untuk" data-menu-untuk="1">📌 Disposisi untuk Saya</button>
+          <button class="side-item" id="nav-statistik">📊 Statistik Surat</button>
           <button class="side-item hidden" id="nav-setuju">✅ Persetujuan Konsep <span id="nav-setuju-n" class="side-count hidden"></span></button>
           <div id="side-ruang" class="side-ruang hidden">
             <div class="side-label">Ruang surat</div>
@@ -116,12 +117,6 @@
           <button class="stat c-setuju hidden" id="st-setuju-card" data-quick="setuju"><span class="stat-ico">✅</span><span class="stat-label" title="Konsep surat keluar menunggu persetujuan">Perlu disetujui</span><span id="st-setuju" class="stat-value">0</span></button>
           <button class="stat warn c-tenggat" data-quick="tenggat"><span class="stat-ico">⏰</span><span class="stat-label" title="Tenggat dalam 3 hari">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
         </div>
-      </section>
-
-      <section class="card chart-card" id="chart-card">
-        <div class="chart-head"><h3>Surat per bulan <small class="muted">12 bulan terakhir</small></h3>
-          <span class="chart-legend"><i class="lg masuk"></i>Masuk <i class="lg keluar"></i>Keluar</span></div>
-        <div id="chart-bulan" class="chart-bars"></div>
       </section>
 
       <section class="card list-card">
@@ -204,6 +199,19 @@
           <p id="empty" class="empty hidden"></p>
         </div>
         <nav id="pager" class="pager hidden" aria-label="Halaman"></nav>
+      </section>
+    </main>
+
+    <main class="container hidden" id="statistik-view">
+      <section class="card chart-card">
+        <div class="chart-head"><h2>Statistik surat <small class="muted">12 bulan terakhir</small></h2>
+          <span class="chart-legend"><i class="lg masuk"></i>Masuk <i class="lg keluar"></i>Keluar</span></div>
+        <div id="chart-sum" class="chart-sum"></div>
+        <div id="chart-bulan" class="chart-bars big"></div>
+      </section>
+      <section class="card">
+        <h3 class="sub-h">Rincian per bulan</h3>
+        <div class="table-wrap"><table class="chart-table"><thead><tr><th>Bulan</th><th class="right">Masuk</th><th class="right">Keluar</th><th class="right">Total</th></tr></thead><tbody id="chart-tabel"></tbody></table></div>
       </section>
     </main>
 

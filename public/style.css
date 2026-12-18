@@ -424,3 +424,17 @@ th.sortable:hover { color: var(--primary); }
 .chip { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid #c7dcfb; background: #eef5ff; color: #1d4f9c; cursor: pointer; }
 .chip:hover { background: #dbe9fd; }
 .chart-empty { grid-column: 1 / -1; align-self: center; text-align: center; margin: 0; }
+/* Halaman Statistik */
+#statistik-view .chart-card { padding: 18px 20px 14px; }
+#statistik-view .chart-head h2 { margin: 0; font-size: 18px; }
+.chart-bars.big { height: 280px; margin-top: 18px; }
+.chart-bars.big .bar { width: min(22px, 40%); }
+.chart-bars.big .bar em { font-size: 11px; }
+.chart-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.chart-sum div { background: #f5f8fd; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; }
+.chart-sum b { font-size: 20px; }
+.chart-sum b.c-m { color: var(--masuk); } .chart-sum b.c-k { color: var(--keluar); }
+.chart-sum span { color: var(--muted); font-size: 12.5px; }
+#statistik-view > .card + .card { margin-top: 16px; }
+.chart-table td.right, .chart-table th.right { text-align: right; }
+.chart-table tr.total td { border-top: 2px solid var(--line); }

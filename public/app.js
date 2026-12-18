@@ -213,6 +213,7 @@
     $$('.side-item').forEach((b) => b.classList.remove('active'));
     const untuk = $('#filter-form').untukSaya.value === '1';
     if (state.view === 'cuti') $('#nav-cuti').classList.add('active');
+    else if (state.view === 'statistik') $('#nav-statistik').classList.add('active');
     else if (untuk) $('#nav-untuk').classList.add('active');
     else if ($('#filter-form').konsep.value) $('#nav-setuju').classList.add('active');
     else {
@@ -221,7 +222,7 @@
     }
     const ruangLabel = { umum: 'Ruang Umum', kerjasama: 'Ruang Kerjasama' }[state.ruang];
     const jenisLabel = { masuk: 'Surat Masuk', keluar: 'Surat Keluar' }[state.jenis] || 'Semua Surat';
-    $('#view-title').textContent = state.view === 'cuti' ? 'Surat Cuti'
+    $('#view-title').textContent = state.view === 'cuti' ? 'Surat Cuti' : state.view === 'statistik' ? 'Statistik Surat'
       : `${state.me && state.me.role === 'admin_kerjasama' ? 'Kerjasama · ' : ''}${jenisLabel}${ruangLabel ? ` · ${ruangLabel}` : ''}`;
   }
   $$('[data-menu-jenis]').forEach((b) => b.addEventListener('click', () => {
@@ -311,6 +312,12 @@
     const key = JSON.stringify(rows);
     if (el.dataset.key === key) return;
     el.dataset.key = key;
+    const tot = rows.reduce((a, r) => ({ masuk: a.masuk + r.masuk, keluar: a.keluar + r.keluar }), { masuk: 0, keluar: 0 });
+    const puncak = rows.reduce((a, r) => (r.masuk + r.keluar > a.masuk + a.keluar ? r : a), rows[0] || { masuk: 0, keluar: 0, bulan: '' });
+    const nmBulan = (b) => { const [y, m] = b.split('-'); return `${BLN[Number(m) - 1]} ${y}`; };
+    $('#chart-sum').innerHTML = `<div><b>${tot.masuk + tot.keluar}</b><span>Total surat</span></div><div><b class="c-m">${tot.masuk}</b><span>Surat masuk</span></div><div><b class="c-k">${tot.keluar}</b><span>Surat keluar</span></div><div><b>${((tot.masuk + tot.keluar) / 12).toFixed(1).replace('.', ',')}</b><span>Rata-rata per bulan</span></div>${puncak.bulan && puncak.masuk + puncak.keluar ? `<div><b>${nmBulan(puncak.bulan)}</b><span>Bulan tersibuk (${puncak.masuk + puncak.keluar} surat)</span></div>` : ''}`;
+    $('#chart-tabel').innerHTML = [...rows].reverse().map((r) => `<tr><td>${nmBulan(r.bulan)}</td><td class="right">${r.masuk}</td><td class="right">${r.keluar}</td><td class="right"><b>${r.masuk + r.keluar}</b></td></tr>`).join('')
+      + `<tr class="total"><td><b>Jumlah</b></td><td class="right"><b>${tot.masuk}</b></td><td class="right"><b>${tot.keluar}</b></td><td class="right"><b>${tot.masuk + tot.keluar}</b></td></tr>`;
     const max = Math.max(1, ...rows.map((r) => Math.max(r.masuk, r.keluar)));
     if (!rows.some((r) => r.masuk || r.keluar)) { el.innerHTML = '<p class="muted chart-empty">Belum ada surat dalam 12 bulan terakhir.</p>'; return; }
     el.innerHTML = rows.map((r) => {
@@ -1347,11 +1354,14 @@
     state.view = name;
     $('#letters-view').classList.toggle('hidden', name !== 'surat');
     $('#cuti-view').classList.toggle('hidden', name !== 'cuti');
+    $('#statistik-view').classList.toggle('hidden', name !== 'statistik');
+    if (name === 'statistik') { $('#chart-bulan').dataset.key = ''; loadStats().catch(() => {}); }
     markMenu();
     if (name === 'cuti') loadCuti().catch((e) => toast(e.message, true));
   }
   $('#nav-surat').addEventListener('click', () => showView('surat'));
   $('#nav-cuti').addEventListener('click', () => showView('cuti'));
+  $('#nav-statistik').addEventListener('click', () => showView('statistik'));
 
   async function loadCuti() {
     const p = new URLSearchParams();
