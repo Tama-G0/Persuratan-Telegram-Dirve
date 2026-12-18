@@ -332,6 +332,10 @@ function createApp({ store, config, backupFetch }) {
     if (!akses.canEditLetter(req.user, letterFor(req))) throw forbid('Lampiran hanya bisa ditambah oleh pencatat surat atau Admin');
     res.json(withNama(await store.addFiles(req.params.id, req.files, who(req)), req.user));
   });
+  api.post('/letters/:id/files/:fid/ganti', allow('tulis'), upload.single('berkas'), async (req, res) => {
+    if (!akses.canEditLetter(req.user, letterFor(req))) throw forbid('Berkas hanya bisa diganti oleh pencatat surat atau Admin');
+    res.json(withNama(await store.replaceFile(req.params.id, req.params.fid, req.file, who(req)), req.user));
+  });
   api.delete('/letters/:id/files/:fid', allow('tulis'), async (req, res) => {
     if (!akses.canEditLetter(req.user, letterFor(req))) throw forbid('Lampiran hanya bisa dihapus oleh pencatat surat atau Admin');
     res.json(withNama(await store.removeFile(req.params.id, req.params.fid, who(req)), req.user));

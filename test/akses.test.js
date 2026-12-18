@@ -163,3 +163,21 @@ test('hapus disposisi salah tujuan; buku agenda prodi terpisah', async () => {
   const asp = store.letters.filter((x) => x.buku === 'ASP' && x.jenis === 'masuk' && x.tahun === '2026').map((x) => x.no).sort((a, b) => a - b);
   assert.deepStrictEqual(asp, asp.map((_, i) => i + 1), 'nomor buku ASP berurutan dari 1');
 });
+
+test('ganti berkas surat: berkas lama diganti, hanya pencatat/Admin', async () => {
+  const s = await add('umum', { perihal: 'Surat ganti berkas' });
+  const fid = s.files[0].id;
+  const lamaMsg = s.files[0].messageId;
+  const fd = () => { const f = new FormData(); f.append('berkas', new Blob(['%PDF-baru'], { type: 'application/pdf' }), 'revisi.pdf'); return f; };
+  assert.strictEqual((await req(`/api/letters/${s.id}/files/${fid}/ganti`, { method: 'POST', body: fd() }, 'staf1')).status, 403);
+  const r = await req(`/api/letters/${s.id}/files/${fid}/ganti`, { method: 'POST', body: fd() }, 'umum');
+  assert.strictEqual(r.status, 200, await r.clone().text());
+  const l = await r.json();
+  assert.strictEqual(l.files.length, 1);
+  assert.strictEqual(l.files[0].name, 'revisi.pdf');
+  assert.ok(l.history.some((h) => h.aksi === 'berkas diganti'));
+  const isi = await (await req(`/api/letters/${s.id}/files/${l.files[0].id}`, {}, 'umum')).text();
+  assert.strictEqual(isi, '%PDF-baru');
+  assert.strictEqual((await req(`/api/letters/${s.id}/files/${fid}`, {}, 'umum')).status, 404);
+  assert.ok(lamaMsg);
+});

@@ -523,6 +523,7 @@
       <li data-fid="${esc(f.id)}" class="${f.id === state.currentFile ? 'active' : ''}">
         <span class="fname" title="${esc(f.name)}">📄 ${esc(f.name)}</span><span class="muted">${esc(fmtSize(f.size))}</span>
         <a class="btn ghost small" href="${fileUrl(l, f)}" data-stop title="Unduh">⬇</a>
+        ${l.bisa && l.bisa.ubah ? `<button class="btn ghost small" data-ganti="${esc(f.id)}" title="Ganti / unggah ulang berkas ini">🔄 Ganti</button>` : ''}
         ${l.bisa && l.bisa.ubah && l.files.length > 1 ? `<button class="x" data-del="${esc(f.id)}" title="Hapus lampiran">✕</button>` : ''}
       </li>`).join('');
     showPreview(l);
@@ -657,6 +658,15 @@
     if (e.target.closest('[data-stop]')) return;
     const del = e.target.closest('[data-del]');
     const l = state.current;
+    const ganti = e.target.closest('[data-ganti]');
+    if (ganti) {
+      e.stopPropagation();
+      const inp = $('#ganti-file');
+      inp.dataset.fid = ganti.dataset.ganti;
+      inp.value = '';
+      inp.click();
+      return;
+    }
     if (del) {
       e.stopPropagation();
       const f = l.files.find((x) => x.id === del.dataset.del);
@@ -676,6 +686,19 @@
     input.value = '';
   }
   $('#add-file').addEventListener('change', (e) => uploadAttachments(e.target));
+  $('#ganti-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const l = state.current;
+    const lama = l.files.find((f) => f.id === e.target.dataset.fid);
+    if (!confirm(`Ganti berkas "${lama ? lama.name : ''}" dengan "${file.name}"? Berkas lama akan dihapus dari Telegram.`)) { e.target.value = ''; return; }
+    const fd = new FormData();
+    fd.append('berkas', file);
+    toast('Mengunggah berkas pengganti ke Telegram…');
+    const out = await act(() => api(`/letters/${encodeURIComponent(l.id)}/files/${encodeURIComponent(e.target.dataset.fid)}/ganti`, { method: 'POST', body: fd }), 'Berkas surat diganti');
+    if (out) { const pv = $('#detail-preview'); pv.dataset.key = ''; state.currentFile = out.files.find((f) => f.name === file.name)?.id || state.currentFile; showPreview(out); }
+    e.target.value = '';
+  });
   $('#add-photo').addEventListener('change', (e) => uploadAttachments(e.target));
 
   // Menjalankan aksi pada surat yang sedang dibuka, lalu memperbarui tampilan.

@@ -1000,6 +1000,34 @@ class LetterStore {
     });
   }
 
+  /** Mengganti satu berkas surat dengan berkas baru (mis. salah unggah / versi revisi). */
+  async replaceFile(id, fileId, file, user) {
+    const l0 = this.get(id);
+    if (!l0) throw httpError(404, 'Surat tidak ditemukan');
+    if (!l0.files.some((f) => f.id === fileId)) throw httpError(404, 'Lampiran tidak ditemukan');
+    if (!file) throw httpError(400, 'Pilih berkas pengganti');
+    const baru = await this._upload(l0, file, user);
+    let lama;
+    const letter = await this.mutate(() => {
+      const l = this.get(id);
+      if (!l) throw httpError(404, 'Surat sudah dihapus');
+      const idx = l.files.findIndex((f) => f.id === fileId);
+      if (idx === -1) throw httpError(404, 'Lampiran tidak ditemukan');
+      lama = l.files[idx];
+      l.files[idx] = baru;
+      l.history.push({ at: now(), by: user || null, aksi: 'berkas diganti', detail: `${lama.name} → ${baru.name}` });
+      this._log(user, 'berkas surat diganti', `${l.agenda}: ${lama.name} → ${baru.name}`);
+      l.updatedAt = now();
+      return l;
+    }).catch(async (e) => {
+      // Gagal menyimpan: hapus berkas baru yang sudah terunggah.
+      if (baru.messageId) await this.tg.deleteMessage(this.chatId, baru.messageId).catch(() => {});
+      throw e;
+    });
+    if (lama && lama.messageId) await this.tg.deleteMessage(this.chatId, lama.messageId).catch(() => {});
+    return letter;
+  }
+
   async removeFile(id, fileId, user) {
     let removed;
     const letter = await this.mutate(() => {
