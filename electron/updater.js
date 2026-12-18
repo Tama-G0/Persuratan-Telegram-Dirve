@@ -6,6 +6,7 @@
  * - Versi portable: hanya memberi tahu versi baru dan membuka halaman unduhan.
  */
 const { app, dialog, shell } = require('electron');
+const pembaruan = require('../src/pembaruan');
 
 const REPO = 'Tama-G0/Persuratan-Telegram-Dirve';
 const RELEASES = `https://github.com/${REPO}/releases/latest`;
@@ -62,6 +63,8 @@ function setupUpdater({ getWindow, beforeInstall, log = console }) {
       if (w) w.setProgressBar(-1);
       if (asked) return;
       asked = true;
+      // Jendela aplikasi menampilkan dialog pembaruan sendiri (lebih rapi); dialog bawaan hanya cadangan.
+      if (pembaruan.webAktif()) return;
       const r = await msg({ type: 'info', message: `Versi ${info.version} sudah diunduh`, detail: 'Mulai ulang aplikasi sekarang untuk memasang pembaruan? Data tetap aman di Telegram. Bila memilih Nanti, pembaruan dipasang otomatis saat aplikasi ditutup.', buttons: ['Mulai ulang & pasang', 'Nanti'], defaultId: 0, cancelId: 1 });
       if (r.response === 0) install();
     });
@@ -98,7 +101,9 @@ function setupUpdater({ getWindow, beforeInstall, log = console }) {
     setTimeout(() => check(false), 15000).unref();
     setInterval(() => check(false), SIX_HOURS).unref();
   }
-  return { check, state, portable, releasesUrl: RELEASES };
+  const api = { check, state, portable, releasesUrl: RELEASES, install: () => (state.status === 'siap' ? install() : null) };
+  pembaruan.set(api);
+  return api;
 }
 
 module.exports = { setupUpdater, newer };

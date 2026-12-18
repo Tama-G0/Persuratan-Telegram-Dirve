@@ -127,6 +127,23 @@ function createApp({ store, config, backupFetch }) {
     res.redirect('/logo.png');
   });
 
+  // Status pembaruan aplikasi desktop: hanya untuk jendela aplikasi di komputer ini (localhost).
+  const lokal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  api.get('/pembaruan', (req, res) => {
+    const p = require('./pembaruan');
+    const u = p.get();
+    if (!lokal(req) || !u) return res.json({ status: 'tidak-ada' });
+    p.touch();
+    const s = u.state;
+    res.json({ status: s.status, versi: s.versi, progres: s.progres, error: s.error, versiSaatIni: APP_VERSION });
+  });
+  api.post('/pembaruan/pasang', (req, res) => {
+    const u = require('./pembaruan').get();
+    if (!lokal(req) || !req.is('application/json') || !u || u.state.status !== 'siap') return res.status(400).json({ error: 'Belum ada pembaruan yang siap dipasang' });
+    res.json({ ok: true });
+    setTimeout(() => u.install(), 300);
+  });
+
   api.use(auth.require);
 
   // Notifikasi Telegram pribadi

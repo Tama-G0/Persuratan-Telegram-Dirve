@@ -464,15 +464,49 @@ th.sortable:hover { color: var(--primary); }
 .help p { margin: 6px 0; }
 .mk { display: flex; align-items: center; gap: 6px; font-weight: 400; } .mk input { width: 70px; }
 .id-sel { width: auto; padding: 2px 6px; font-weight: 600; }
-/* Tentang aplikasi */
-#about-dialog { width: min(560px, 94vw); }
-.about { text-align: center; }
-.about-logo { width: 72px; height: 72px; object-fit: contain; }
-.about h2 { margin: 8px 0 2px; }
-.about-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; text-align: left; margin: 14px 0; padding: 12px 14px; background: #f5f8fd; border: 1px solid var(--line); border-radius: 10px; }
-.about-dl dt { color: var(--muted); }
-.about-dl dd { margin: 0; }
-.about-lic { text-align: left; font-size: 13px; }
-.about-lic summary { cursor: pointer; color: var(--primary); }
 .side-copy { margin-top: 0 !important; opacity: .8; }
 .login-copy { font-size: 12px; margin-top: 4px; text-align: center; }
+/* Dialog cantik: Tentang, Keluar, Pembaruan */
+dialog.pretty { padding: 0; border: 0; border-radius: 18px; width: min(520px, 94vw); overflow: hidden; box-shadow: 0 24px 60px rgba(10, 30, 70, .35); }
+dialog.pretty.small { width: min(450px, 94vw); }
+dialog.pretty::backdrop { background: rgba(12, 24, 48, .45); backdrop-filter: blur(3px); }
+dialog.pretty[open] { animation: pop .18s ease-out; }
+@keyframes pop { from { transform: translateY(8px) scale(.97); opacity: 0; } to { transform: none; opacity: 1; } }
+.pretty-head { position: relative; overflow: hidden; background: var(--grad); color: #fff; text-align: center; padding: 26px 24px 20px; }
+.pretty-head.compact { padding: 22px 24px 16px; }
+.pretty-head h2 { margin: 8px 0 6px; font-size: 20px; color: #fff; }
+.pretty-head .orb { position: absolute; border-radius: 50%; background: rgba(255,255,255,.12); }
+.pretty-head .orb.a1 { width: 180px; height: 180px; right: -60px; top: -70px; }
+.pretty-head .orb.a2 { width: 110px; height: 110px; left: -40px; bottom: -50px; }
+.pretty-head .pill { display: inline-block; background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.35); border-radius: 99px; padding: 2px 12px; font-size: 12.5px; font-weight: 600; }
+.about-logo { position: relative; width: 76px; height: 76px; object-fit: contain; background: #fff; border-radius: 50%; padding: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+.pretty-body { padding: 20px 24px 22px; }
+.pretty-body.center { text-align: center; }
+.pretty-body h2 { margin: 6px 0 6px; font-size: 19px; }
+.about-desc { text-align: center; margin: 0 0 16px; color: #3b4558; line-height: 1.55; }
+.about-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.about-cards div { background: #f5f8fd; border: 1px solid var(--line); border-radius: 12px; padding: 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.about-cards span { font-size: 20px; }
+.about-cards small { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }
+.about-cards b { font-size: 13.5px; }
+.about-lisensi { text-align: center; font-size: 12.5px; color: var(--muted); margin: 14px 0 6px; }
+.about-lic { font-size: 12.5px; text-align: left; background: #fbfcfe; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.about-lic summary { cursor: pointer; color: var(--primary); font-weight: 600; text-align: center; }
+.about-lic p { margin: 6px 0; color: #3b4558; }
+.pretty-actions { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.pretty-actions .btn { min-width: 120px; justify-content: center; white-space: nowrap; padding: 10px 14px; }
+.pretty-actions.split .btn { flex: 1; }
+.big-ico { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-size: 28px; position: relative; }
+.big-ico.out { background: #fff1f1; color: #d64545; box-shadow: 0 0 0 8px #fff7f7; margin-top: 6px; }
+.big-ico.up { background: rgba(255,255,255,.2); box-shadow: 0 0 0 8px rgba(255,255,255,.08); }
+.who-chip { display: inline-block; background: #f0f4fa; border-radius: 99px; padding: 4px 14px; font-size: 13px; font-weight: 600; margin: 4px 0 0; }
+.btn.danger-solid { background: #e0483f; color: #fff; }
+.btn.danger-solid:hover { background: #c73a32; }
+/* Progres pembaruan di lonceng */
+.notif-item.upd { background: #f3f8ff; cursor: default; }
+.notif-item.upd.siap { cursor: pointer; background: #effaf3; }
+.notif-item .grow { flex: 1; }
+.upd-bar { display: block; height: 6px; background: #dbe6f6; border-radius: 99px; margin-top: 6px; overflow: hidden; }
+.upd-bar i { display: block; height: 100%; background: var(--grad); border-radius: 99px; transition: width .4s; }
+.notif-btn.downloading { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,.5); } 50% { box-shadow: 0 0 0 6px rgba(255,255,255,0); } }

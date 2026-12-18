@@ -547,24 +547,53 @@
   </dialog>
 
   <!-- Tentang -->
-  <dialog id="about-dialog">
-    <div class="dialog-body about">
+  <dialog id="about-dialog" class="pretty">
+    <div class="pretty-head">
+      <span class="orb a1"></span><span class="orb a2"></span>
       <img src="/api/logo" alt="" class="about-logo">
       <h2>Sistem Persuratan</h2>
-      <p id="about-versi" class="muted"></p>
-      <p>Aplikasi arsip surat masuk &amp; keluar, disposisi, surat kerjasama (MOU/PKS), dan formulir cuti pegawai, dengan Telegram sebagai tempat penyimpanan.</p>
-      <dl class="about-dl">
-        <dt>Pengembang</dt><dd><b>Reksa Prastama Putra</b></dd>
-        <dt>Hak cipta</dt><dd>© 2026 Reksa Prastama Putra. Seluruh hak dilindungi.</dd>
-        <dt>Lisensi</dt><dd>Lisensi penggunaan untuk instansi pengguna, khusus administrasi persuratan internal.</dd>
-      </dl>
+      <span id="about-versi" class="pill"></span>
+    </div>
+    <div class="pretty-body">
+      <p class="about-desc">Arsip surat masuk &amp; keluar, disposisi, surat kerjasama (MOU/PKS), dan formulir cuti pegawai, tersimpan aman di Telegram.</p>
+      <div class="about-cards">
+        <div><span>👨‍💻</span><small>Pengembang</small><b>Reksa Prastama Putra</b></div>
+        <div><span>©</span><small>Hak cipta</small><b>2026 Reksa Prastama Putra</b></div>
+      </div>
+      <p class="about-lisensi">Lisensi penggunaan untuk instansi pengguna, khusus administrasi persuratan internal. Seluruh hak dilindungi.</p>
       <details class="about-lic"><summary>Baca ketentuan lisensi</summary>
         <p>Perangkat lunak ini, termasuk kode sumber, tampilan, dan dokumentasinya, adalah karya cipta Reksa Prastama Putra dan dilindungi oleh Undang-Undang Nomor 28 Tahun 2014 tentang Hak Cipta.</p>
         <p>Izin penggunaan diberikan kepada instansi yang menerima aplikasi ini dari pemegang hak cipta, hanya untuk keperluan administrasi persuratan internal instansi tersebut.</p>
         <p>Tanpa izin tertulis dari pemegang hak cipta, dilarang: (1) menyalin, memperbanyak, atau mendistribusikan perangkat lunak ini; (2) mengubah atau membuat karya turunan; (3) menjual, menyewakan, atau mengalihkan hak penggunaan kepada pihak lain; (4) menghapus atau mengubah pemberitahuan hak cipta ini.</p>
         <p>Perangkat lunak ini disediakan "sebagaimana adanya", tanpa jaminan apa pun. Pemegang hak cipta tidak bertanggung jawab atas kerugian yang timbul dari penggunaannya.</p>
       </details>
-      <div class="dialog-actions"><button type="button" class="btn primary" data-close>Tutup</button></div>
+      <div class="pretty-actions"><button type="button" class="btn primary" data-close>Tutup</button></div>
+    </div>
+  </dialog>
+
+  <!-- Konfirmasi keluar -->
+  <dialog id="logout-dialog" class="pretty small">
+    <div class="pretty-body center">
+      <div class="big-ico out">⎋</div>
+      <h2>Keluar dari akun?</h2>
+      <p class="muted">Anda akan kembali ke halaman login. Data tetap tersimpan aman di Telegram.</p>
+      <p id="logout-who" class="who-chip"></p>
+      <div class="pretty-actions split"><button type="button" class="btn ghost" data-close>Batal</button><button type="button" id="logout-yes" class="btn danger-solid">Ya, keluar</button></div>
+    </div>
+  </dialog>
+
+  <!-- Pembaruan siap dipasang -->
+  <dialog id="update-dialog" class="pretty small">
+    <div class="pretty-head compact">
+      <span class="orb a1"></span><span class="orb a2"></span>
+      <div class="big-ico up">🚀</div>
+      <h2>Pembaruan siap dipasang</h2>
+      <span id="update-versi" class="pill"></span>
+    </div>
+    <div class="pretty-body center">
+      <p>Versi baru sudah selesai diunduh. Muat ulang aplikasi sekarang untuk memasangnya. Prosesnya hanya beberapa detik dan aplikasi akan terbuka kembali.</p>
+      <p class="muted small-note">Data tetap aman di Telegram. Bila memilih <b>Nanti</b>, pembaruan dipasang otomatis saat aplikasi ditutup.</p>
+      <div class="pretty-actions split"><button type="button" class="btn ghost" data-close>Nanti</button><button type="button" id="update-yes" class="btn primary">↻ Muat ulang &amp; pasang</button></div>
     </div>
   </dialog>
 

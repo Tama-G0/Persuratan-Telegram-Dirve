@@ -47,6 +47,7 @@
       const c = await (await fetch('/api/config')).json();
       setInstansi($('#login-instansi'), c.namaInstansi);
       if (c.versi) $('#about-versi').textContent = `Versi ${c.versi}`;
+      if (c.pembaruan === 'otomatis' && !state.updMulai) { state.updMulai = true; cekPembaruan(); }
       if (c.versi) $('#side-versi').textContent = `Versi ${c.versi}${c.pembaruan === 'otomatis' ? ' · pembaruan otomatis' : c.pembaruan === 'portable' ? ' · portable' : ''}`;
       $('#login-instansi').classList.toggle('hidden', !c.namaInstansi);
     } catch { /* abaikan */ }
@@ -186,8 +187,14 @@
     delete d.dataset.wajib; d.close(); keluar();
   }, true);
 
-  $('#logout-btn').addEventListener('click', keluar);
-  $('#logout-top').addEventListener('click', () => { if (confirm('Keluar dari akun ini?')) keluar(); });
+  $('#logout-btn').addEventListener('click', () => tanyaKeluar());
+  // Konfirmasi keluar (dialog sendiri, bukan kotak bawaan).
+  const tanyaKeluar = () => {
+    $('#logout-who').textContent = state.me ? `${state.me.nama || state.me.username} · ${ROLE_LABEL[state.me.role] || state.me.role}` : '';
+    $('#logout-dialog').showModal();
+  };
+  $('#logout-top').addEventListener('click', tanyaKeluar);
+  $('#logout-yes').addEventListener('click', () => { $('#logout-dialog').close(); keluar(); });
 
   async function loadSettings() {
     const before = state.settings.updatedAt;
@@ -1313,15 +1320,48 @@
   async function loadNotif() {
     if (!state.me) return;
     const r = await api('/notifikasi');
+    state.notif = r;
+    renderNotif();
+  }
+  function renderNotif() {
+    const r = state.notif || { jumlah: 0, items: [] };
+    const u = state.upd || {};
+    const upd = ['mengunduh', 'siap'].includes(u.status);
     const n = $('#notif-n');
-    n.textContent = r.jumlah > 9 ? '9+' : String(r.jumlah);
-    n.classList.toggle('hidden', !r.jumlah);
-    $('#notif-list').innerHTML = r.items.length ? r.items.map((x) => `
+    n.textContent = upd && !r.jumlah ? (u.status === 'siap' ? '1' : '⬇') : r.jumlah > 9 ? '9+' : String(r.jumlah + (upd && u.status === 'siap' ? 1 : 0));
+    n.classList.toggle('hidden', !r.jumlah && !upd);
+    $('#notif-btn').classList.toggle('downloading', u.status === 'mengunduh');
+    const updHtml = !upd ? '' : u.status === 'mengunduh'
+      ? `<div class="notif-item upd"><span class="ni">⬇</span><span class="grow"><b>Mengunduh pembaruan${u.versi ? ` v${esc(u.versi)}` : ''}</b><small>${esc(String(u.progres || 0))}% · aplikasi tetap bisa dipakai</small><span class="upd-bar"><i style="width:${Math.max(2, u.progres || 0)}%"></i></span></span></div>`
+      : `<button type="button" class="notif-item upd siap" data-jenis="pembaruan"><span class="ni">🚀</span><span><b>Pembaruan v${esc(u.versi || '')} siap dipasang</b><small>Klik untuk muat ulang &amp; pasang</small></span></button>`;
+    $('#notif-list').innerHTML = updHtml + (r.items.length ? r.items.map((x) => `
       <button type="button" class="notif-item" data-jenis="${esc(x.jenis)}" data-id="${esc(x.letterId || x.cutiId)}">
         <span class="ni">${NOTIF_ICON[x.jenis] || '•'}</span>
         <span><b>${esc(x.judul)}</b><small>${esc(x.isi || '')}</small><small class="muted">${esc(fmtTime(x.at))}</small></span>
-      </button>`).join('') : '<p class="muted notif-empty">Tidak ada yang menunggu. 👍</p>';
+      </button>`).join('') : (upd ? '' : '<p class="muted notif-empty">Tidak ada yang menunggu. 👍</p>'));
   }
+
+  // ---------- pembaruan aplikasi desktop ----------
+  async function cekPembaruan() {
+    let u;
+    try { u = await (await fetch('/api/pembaruan')).json(); } catch { u = null; }
+    clearTimeout(state.updTimer);
+    if (!u || u.status === 'tidak-ada') return;
+    const lama = state.upd || {};
+    state.upd = u;
+    renderNotif();
+    if (u.status === 'siap' && lama.status !== 'siap' && !state.updDitunda) {
+      $('#update-versi').textContent = `Versi ${u.versi}`;
+      if (!$('#update-dialog').open) $('#update-dialog').showModal();
+    }
+    state.updTimer = setTimeout(cekPembaruan, u.status === 'mengunduh' ? 2000 : 30000);
+  }
+  $('#update-dialog').addEventListener('close', () => { state.updDitunda = true; });
+  $('#update-yes').addEventListener('click', async () => {
+    const b = $('#update-yes');
+    b.disabled = true; b.textContent = 'Memasang…';
+    try { await api('/pembaruan/pasang', json('POST', {})); toast('Memasang pembaruan, aplikasi akan terbuka kembali…'); } catch (e) { toast(e.message, true); b.disabled = false; b.textContent = '↻ Muat ulang & pasang'; }
+  });
   setInterval(() => { if (state.me) loadNotif().catch(() => {}); }, 30000);
   $('#notif-btn').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1333,8 +1373,9 @@
   document.addEventListener('click', (e) => { if (!e.target.closest('.notif-wrap')) $('#notif-panel').classList.add('hidden'); });
   $('#notif-list').addEventListener('click', (e) => {
     const b = e.target.closest('.notif-item');
-    if (!b) return;
+    if (!b || !b.dataset.jenis) return;
     $('#notif-panel').classList.add('hidden');
+    if (b.dataset.jenis === 'pembaruan') { state.updDitunda = false; $('#update-versi').textContent = `Versi ${state.upd.versi}`; $('#update-dialog').showModal(); return; }
     if (b.dataset.jenis === 'cuti') { showView('cuti'); openCutiDetail(b.dataset.id); } else openDetail(b.dataset.id);
   });
 
