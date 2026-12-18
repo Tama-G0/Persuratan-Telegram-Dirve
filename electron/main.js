@@ -65,7 +65,7 @@ function buildMenu() {
         { label: 'Muat ulang', accelerator: 'F5', click: () => win && win.webContents.reload() },
         { label: 'Buka folder data', click: () => shell.openPath(process.env.DATA_DIR) },
         { label: 'Periksa pembaruan…', click: () => updater && updater.check(true) },
-        { label: `Tentang (versi ${app.getVersion()})`, click: () => dialog.showMessageBox(win, { title: 'Sistem Persuratan', message: `Sistem Persuratan versi ${app.getVersion()}`, detail: 'Arsip surat tersimpan di Telegram. Pembaruan diperiksa otomatis.' }) },
+        { label: `Tentang (versi ${app.getVersion()})`, click: () => dialog.showMessageBox(win, { title: 'Sistem Persuratan', message: `Sistem Persuratan versi ${app.getVersion()}`, detail: 'Arsip surat tersimpan di Telegram. Pembaruan diperiksa otomatis.\n\nDikembangkan oleh Reksa Prastama Putra.\nHak Cipta © 2026 Reksa Prastama Putra. Seluruh hak dilindungi.' }) },
         { type: 'separator' },
         { label: 'Keluar', role: 'quit' },
       ],

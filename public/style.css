@@ -464,3 +464,15 @@ th.sortable:hover { color: var(--primary); }
 .help p { margin: 6px 0; }
 .mk { display: flex; align-items: center; gap: 6px; font-weight: 400; } .mk input { width: 70px; }
 .id-sel { width: auto; padding: 2px 6px; font-weight: 600; }
+/* Tentang aplikasi */
+#about-dialog { width: min(560px, 94vw); }
+.about { text-align: center; }
+.about-logo { width: 72px; height: 72px; object-fit: contain; }
+.about h2 { margin: 8px 0 2px; }
+.about-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; text-align: left; margin: 14px 0; padding: 12px 14px; background: #f5f8fd; border: 1px solid var(--line); border-radius: 10px; }
+.about-dl dt { color: var(--muted); }
+.about-dl dd { margin: 0; }
+.about-lic { text-align: left; font-size: 13px; }
+.about-lic summary { cursor: pointer; color: var(--primary); }
+.side-copy { margin-top: 0 !important; opacity: .8; }
+.login-copy { font-size: 12px; margin-top: 4px; text-align: center; }

@@ -29,6 +29,7 @@
         <p id="login-error" class="error"></p>
         <button class="btn primary login-submit" type="submit">Masuk</button>
         <p class="muted login-foot">Lupa password? Hubungi Admin atau Super Admin.</p>
+        <p class="muted login-copy">© 2026 Reksa Prastama Putra</p>
       </form>
     </div>
   </section>
@@ -100,9 +101,11 @@
           <button id="tg-btn" class="side-item">🔔 Notifikasi Telegram</button>
           <button id="me-btn" class="side-item">🔑 Ganti Password</button>
           <button id="help-btn" class="side-item">❓ Bantuan</button>
+          <button id="about-btn" class="side-item">ℹ Tentang Aplikasi</button>
           <button id="logout-btn" class="side-item danger">🚪 Keluar</button>
         </div>
         <p id="side-versi" class="side-versi"></p>
+        <p class="side-versi side-copy">© 2026 Reksa Prastama Putra</p>
       </nav>
     </aside>
 
@@ -540,6 +543,28 @@
         <thead><tr><th>No</th><th>Nomor &amp; Tanggal</th><th>Perihal</th><th>Dihapus</th><th></th></tr></thead>
         <tbody id="sampah-body"></tbody>
       </table><p id="sampah-empty" class="empty hidden">Tempat sampah kosong.</p></div>
+    </div>
+  </dialog>
+
+  <!-- Tentang -->
+  <dialog id="about-dialog">
+    <div class="dialog-body about">
+      <img src="/api/logo" alt="" class="about-logo">
+      <h2>Sistem Persuratan</h2>
+      <p id="about-versi" class="muted"></p>
+      <p>Aplikasi arsip surat masuk &amp; keluar, disposisi, surat kerjasama (MOU/PKS), dan formulir cuti pegawai, dengan Telegram sebagai tempat penyimpanan.</p>
+      <dl class="about-dl">
+        <dt>Pengembang</dt><dd><b>Reksa Prastama Putra</b></dd>
+        <dt>Hak cipta</dt><dd>© 2026 Reksa Prastama Putra. Seluruh hak dilindungi.</dd>
+        <dt>Lisensi</dt><dd>Lisensi penggunaan untuk instansi pengguna, khusus administrasi persuratan internal.</dd>
+      </dl>
+      <details class="about-lic"><summary>Baca ketentuan lisensi</summary>
+        <p>Perangkat lunak ini, termasuk kode sumber, tampilan, dan dokumentasinya, adalah karya cipta Reksa Prastama Putra dan dilindungi oleh Undang-Undang Nomor 28 Tahun 2014 tentang Hak Cipta.</p>
+        <p>Izin penggunaan diberikan kepada instansi yang menerima aplikasi ini dari pemegang hak cipta, hanya untuk keperluan administrasi persuratan internal instansi tersebut.</p>
+        <p>Tanpa izin tertulis dari pemegang hak cipta, dilarang: (1) menyalin, memperbanyak, atau mendistribusikan perangkat lunak ini; (2) mengubah atau membuat karya turunan; (3) menjual, menyewakan, atau mengalihkan hak penggunaan kepada pihak lain; (4) menghapus atau mengubah pemberitahuan hak cipta ini.</p>
+        <p>Perangkat lunak ini disediakan "sebagaimana adanya", tanpa jaminan apa pun. Pemegang hak cipta tidak bertanggung jawab atas kerugian yang timbul dari penggunaannya.</p>
+      </details>
+      <div class="dialog-actions"><button type="button" class="btn primary" data-close>Tutup</button></div>
     </div>
   </dialog>
 

@@ -16,7 +16,7 @@
   "engines": {
     "node": ">=22"
   },
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "dotenv": "^16.4.5",
     "electron-updater": "^6.8.11",
@@ -30,16 +30,18 @@
     "postject": "^1.0.0-alpha.6"
   },
   "productName": "Sistem Persuratan",
-  "author": "Tama",
+  "author": "Reksa Prastama Putra",
   "build": {
     "appId": "id.persuratan.telegram",
+    "copyright": "Hak Cipta © 2026 Reksa Prastama Putra",
     "productName": "Sistem Persuratan",
     "files": [
       "electron/**",
       "src/**",
       "public/**",
       "build/icon.png",
-      "package.json"
+      "package.json",
+      "LICENSE"
     ],
     "publish": [
       {

@@ -46,6 +46,7 @@
     try {
       const c = await (await fetch('/api/config')).json();
       setInstansi($('#login-instansi'), c.namaInstansi);
+      if (c.versi) $('#about-versi').textContent = `Versi ${c.versi}`;
       if (c.versi) $('#side-versi').textContent = `Versi ${c.versi}${c.pembaruan === 'otomatis' ? ' · pembaruan otomatis' : c.pembaruan === 'portable' ? ' · portable' : ''}`;
       $('#login-instansi').classList.toggle('hidden', !c.namaInstansi);
     } catch { /* abaikan */ }
@@ -1374,6 +1375,7 @@
 
   // ---------- bantuan ----------
   $('#help-btn').addEventListener('click', () => { closeMenu(); $('#help-dialog').showModal(); });
+  $('#about-btn').addEventListener('click', () => { closeMenu(); $('#about-dialog').showModal(); });
 
   // ---------- laporan ----------
   const rform = $('#report-form');
