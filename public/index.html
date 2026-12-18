@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sistem Persuratan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="login-view" class="login hidden">
+    <div class="login-shell">
+      <div class="login-hero">
+        <span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span>
+        <div class="hero-content">
+          <img class="login-logo" src="/api/logo" alt="Logo instansi">
+          <p class="hero-welcome">SELAMAT DATANG</p>
+          <h1 id="login-instansi" class="instansi-name hidden"></h1>
+          <p class="hero-text">Sistem Persuratan: arsip surat masuk &amp; keluar, disposisi, dan formulir cuti yang tersimpan aman di Telegram serta bisa diakses dari perangkat mana saja.</p>
+        </div>
+      </div>
+      <form id="login-form" class="login-card">
+        <span class="orb o4"></span>
+        <h2>Masuk</h2>
+        <p class="muted login-tag">Silakan masuk dengan akun yang diberikan admin.</p>
+        <label class="field"><span class="ico" aria-hidden="true">👤</span><input name="username" autocomplete="username" placeholder="Username" aria-label="Username" required></label>
+        <label class="field"><span class="ico" aria-hidden="true">🔒</span><input name="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+          <button type="button" id="pw-toggle" class="pw-toggle">LIHAT</button></label>
+        <p id="login-error" class="error"></p>
+        <button class="btn primary login-submit" type="submit">Masuk</button>
+        <p class="muted login-foot">Lupa password? Hubungi Admin atau Super Admin.</p>
+        <p class="muted login-copy">© 2026 Reksa Prastama Putra</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Aplikasi -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <button id="menu-btn" class="menu-btn" type="button" title="Buka menu" aria-label="Buka menu" aria-controls="side-menu" aria-expanded="false">✉</button>
+        <img class="brand-logo" src="/api/logo" alt="">
+        <span id="brand-name">Sistem Persuratan</span>
+        <span id="view-title" class="view-title"></span>
+      </div>
+      <div class="topbar-right">
+        <span id="sync-status" class="sync"></span>
+        <div class="notif-wrap">
+          <button id="notif-btn" class="notif-btn" type="button" title="Notifikasi" aria-label="Notifikasi" aria-expanded="false">🔔<span id="notif-n" class="notif-n hidden"></span></button>
+          <div id="notif-panel" class="notif-panel hidden" role="dialog" aria-label="Notifikasi">
+            <div class="notif-head"><b>Notifikasi</b><span class="muted">hal yang menunggu Anda</span></div>
+            <div id="notif-list" class="notif-list"></div>
+          </div>
+        </div>
+        <span class="who"><span id="user-name"></span> <span id="user-role" class="badge"></span></span>
+        <button id="logout-top" class="logout-top" type="button" title="Keluar dari akun">⎋ Keluar</button>
+      </div>
+    </header>
+
+    <!-- Menu samping -->
+    <div id="side-backdrop" class="side-backdrop hidden"></div>
+    <aside id="side-menu" class="side-menu" aria-hidden="true">
+      <div class="side-head">
+        <img src="/api/logo" alt="">
+        <div id="side-instansi" class="instansi-name">Sistem Persuratan</div>
+        <div class="side-app">Sistem Persuratan</div>
+        <div class="side-user"><span id="side-avatar" class="side-avatar"></span><div><b id="side-user-name"></b><small id="side-user-role"></small></div></div>
+      </div>
+      <nav class="side-nav">
+        <div class="side-group" data-perm="lihat">
+          <div id="side-surat-title" class="side-label">Surat</div>
+          <button id="nav-surat" class="side-item" data-menu-jenis="">📨 Semua Surat</button>
+          <button class="side-item" data-menu-jenis="masuk">📥 Surat Masuk</button>
+          <button class="side-item" data-menu-jenis="keluar">📤 Surat Keluar</button>
+          <button class="side-item" id="nav-untuk" data-menu-untuk="1">📌 Disposisi untuk Saya</button>
+          <button class="side-item" id="nav-statistik">📊 Statistik Surat</button>
+          <button class="side-item hidden" id="nav-setuju">✅ Persetujuan Konsep <span id="nav-setuju-n" class="side-count hidden"></span></button>
+          <div id="side-ruang" class="side-ruang hidden">
+            <div class="side-label">Ruang surat</div>
+            <button class="side-item" data-menu-ruang="">🗂 Semua ruang</button>
+            <button class="side-item" data-menu-ruang="umum">🏛 Ruang Umum</button>
+            <button class="side-item" data-menu-ruang="kerjasama">🤝 Ruang Kerjasama</button>
+          </div>
+        </div>
+        <div class="side-group">
+          <div class="side-label">Kepegawaian</div>
+          <button id="nav-cuti" class="side-item">📝 Surat Cuti</button>
+        </div>
+        <div class="side-group">
+          <div class="side-label">Lainnya</div>
+          <button id="report-btn" class="side-item" data-perm="lihat">🖨 Laporan / Buku Agenda</button>
+          <button id="users-btn" class="side-item" data-perm="kelola">👥 Pengguna</button>
+          <button id="settings-btn" class="side-item" data-perm="kelola">⚙ Pengaturan</button>
+          <button id="backup-btn" class="side-item" data-perm="kelola">💾 Cadangan &amp; Ekspor Arsip</button>
+          <button id="sampah-btn" class="side-item hidden">🗑 Tempat Sampah</button>
+          <button id="activity-btn" class="side-item" data-perm="awasi">🛡 Log Aktivitas</button>
+          <button id="koneksi-btn" class="side-item" data-perm="awasi">📡 Koneksi Telegram</button>
+        </div>
+        <div class="side-group">
+          <div class="side-label">Akun</div>
+          <button id="tg-btn" class="side-item">🔔 Notifikasi Telegram</button>
+          <button id="me-btn" class="side-item">🔑 Ganti Password</button>
+          <button id="help-btn" class="side-item">❓ Bantuan</button>
+          <button id="about-btn" class="side-item">ℹ Tentang Aplikasi</button>
+          <button id="logout-btn" class="side-item danger">🚪 Keluar</button>
+        </div>
+        <p id="side-versi" class="side-versi"></p>
+        <p class="side-versi side-copy">© 2026 Reksa Prastama Putra</p>
+      </nav>
+    </aside>
+
+    <main class="container" id="letters-view">
+      <section class="hero">
+        <span class="orb h1"></span><span class="orb h2"></span><span class="orb h3"></span>
+        <div class="hero-row">
+          <div>
+            <p id="hero-date" class="hero-date"></p>
+            <h1 id="hero-greet" class="hero-greet">Selamat datang</h1>
+            <p id="hero-sub" class="hero-sub">Arsip surat masuk &amp; keluar, tersimpan aman di Telegram.</p>
+          </div>
+          <button id="hero-add" class="btn hero-btn" data-perm="tulis">+ Tambah Surat</button>
+        </div>
+        <div class="stats">
+          <button class="stat c-total" data-quick=""><span class="stat-ico">📁</span><span class="stat-label">Total surat</span><span id="st-total" class="stat-value">0</span></button>
+          <button class="stat c-masuk" data-quick="masuk"><span class="stat-ico">📥</span><span class="stat-label">Surat masuk</span><span id="st-masuk" class="stat-value">0</span></button>
+          <button class="stat c-keluar" data-quick="keluar"><span class="stat-ico">📤</span><span class="stat-label">Surat keluar</span><span id="st-keluar" class="stat-value">0</span></button>
+          <button class="stat c-belum" data-quick="belum"><span class="stat-ico">⏳</span><span class="stat-label">Belum selesai</span><span id="st-belum" class="stat-value">0</span></button>
+          <button class="stat c-untuk" data-quick="untuk"><span class="stat-ico">📌</span><span class="stat-label" title="Disposisi untuk saya">Disposisi saya</span><span id="st-untuk" class="stat-value">0</span></button>
+          <button class="stat c-setuju hidden" id="st-setuju-card" data-quick="setuju"><span class="stat-ico">✅</span><span class="stat-label" title="Konsep surat keluar menunggu persetujuan">Perlu disetujui</span><span id="st-setuju" class="stat-value">0</span></button>
+          <button class="stat warn c-tenggat" data-quick="tenggat"><span class="stat-ico">⏰</span><span class="stat-label" title="Tenggat dalam 3 hari">Tenggat ≤ 3 hari</span><span id="st-tenggat" class="stat-value">0</span></button>
+        </div>
+      </section>
+
+      <section class="card list-card">
+        <div class="toolbar">
+          <div class="tabs" role="tablist">
+            <button class="tab active" data-jenis="">Semua</button>
+            <button class="tab" data-jenis="masuk">Surat Masuk</button>
+            <button class="tab" data-jenis="keluar">Surat Keluar</button>
+          </div>
+          <div id="tabs-ks" class="tabs hidden" role="tablist">
+            <button class="tab active" data-kategori="">Semua</button>
+            <button class="tab" data-kategori="mou">MOU</button>
+            <button class="tab" data-kategori="pks">PKS</button>
+          </div>
+          <div class="toolbar-actions">
+            <label class="inline">Dari <input name="dari" type="date" form="filter-form"></label>
+            <label class="inline">Sampai <input name="sampai" type="date" form="filter-form"></label>
+            <button id="export-btn" class="btn ghost">Ekspor CSV</button>
+            <button id="add-btn" class="btn primary" data-perm="tulis">+ Tambah Surat</button>
+          </div>
+        </div>
+        <form id="filter-form" class="filters">
+          <input name="q" type="search" placeholder="Cari nomor, perihal, pengirim/tujuan, nama, disposisi…">
+          <select name="sifat" id="filter-sifat">
+            <option value="">Semua sifat</option>
+            <option value="biasa">Biasa</option>
+            <option value="penting">Penting</option>
+            <option value="segera">Segera</option>
+          </select>
+          <select name="pencatat" id="filter-nama" aria-label="Nama pencatat">
+            <option value="">Semua nama</option>
+          </select>
+          <select id="filter-kategori" class="hidden" aria-label="Jenis dokumen">
+            <option value="">Semua MOU/PKS</option>
+            <option value="mou">MOU</option>
+            <option value="pks">PKS</option>
+          </select>
+          <select name="berlaku" id="filter-berlaku" class="hidden" aria-label="Masa berlaku">
+            <option value="">Semua masa berlaku</option>
+            <option value="aktif">Masih aktif</option>
+            <option value="segera" title="Habis dalam 30 hari">Segera habis</option>
+            <option value="habis">Sudah habis</option>
+          </select>
+          <select name="status" id="filter-status">
+            <option value="">Semua status</option>
+            <option value="belum">Belum selesai</option>
+            <option value="baru">Baru</option>
+            <option value="diproses">Diproses</option>
+            <option value="selesai">Selesai</option>
+          </select>
+          <input type="hidden" name="tenggat">
+          <input type="hidden" name="untukSaya"><input type="hidden" name="konsep">
+          <button type="reset" class="btn ghost">Reset</button>
+        </form>
+
+        <div class="table-wrap">
+          <table>
+            <thead id="thead-ks" class="hidden">
+              <tr>
+                <th class="col-no sortable" data-sort="no">No</th>
+                <th>Jenis (MOU/PKS)</th>
+                <th class="sortable" data-sort="tanggal">Nomor &amp; Tanggal MOU/PKS</th>
+                <th>Mitra Kerjasama</th>
+                <th class="sortable" data-sort="perihal">Perihal MOU/PKS</th>
+              </tr>
+            </thead>
+            <thead id="thead-umum">
+              <tr>
+                <th class="col-no sortable" data-sort="no">No</th>
+                <th>Jenis</th>
+                <th class="sortable" data-sort="tanggal">Nomor &amp; Tanggal Surat</th>
+                <th>Tgl Diterima</th>
+                <th>Pengirim / Tujuan</th>
+                <th class="sortable" data-sort="perihal">Perihal</th>
+                <th>Nama</th>
+              </tr>
+            </thead>
+            <tbody id="letters-body"></tbody>
+          </table>
+          <p id="empty" class="empty hidden"></p>
+        </div>
+        <nav id="pager" class="pager hidden" aria-label="Halaman"></nav>
+      </section>
+    </main>
+
+    <main class="container hidden" id="statistik-view">
+      <section class="card chart-card">
+        <div class="chart-head"><h2>Statistik surat <small class="muted">12 bulan terakhir</small></h2>
+          <span class="chart-legend"><i class="lg masuk"></i>Masuk <i class="lg keluar"></i>Keluar</span></div>
+        <div id="chart-sum" class="chart-sum"></div>
+        <div id="chart-bulan" class="chart-bars big"></div>
+      </section>
+      <section class="card">
+        <h3 class="sub-h">Rincian per bulan</h3>
+        <div class="table-wrap"><table class="chart-table"><thead><tr><th>Bulan</th><th class="right">Masuk</th><th class="right">Keluar</th><th class="right">Total</th></tr></thead><tbody id="chart-tabel"></tbody></table></div>
+      </section>
+    </main>
+
+    <main class="container hidden" id="cuti-view">
+      <section class="card">
+        <div class="toolbar">
+          <div class="tabs" id="cuti-tabs">
+            <button class="tab active" data-scope="semua" id="cuti-tab-all">Semua pengajuan</button>
+            <button class="tab" data-scope="saya">Pengajuan saya</button>
+          </div>
+          <div class="toolbar-actions">
+            <button id="cuti-add" class="btn primary">+ Ajukan Cuti</button>
+          </div>
+        </div>
+        <form id="cuti-filter" class="filters" style="grid-template-columns: 1fr 200px 120px auto">
+          <input name="q" type="search" placeholder="Cari nama, NIP, alasan…">
+          <select name="status">
+            <option value="">Semua status</option>
+            <option value="menunggu">Menunggu keputusan</option>
+            <option value="disetujui">Disetujui</option>
+            <option value="perubahan">Perubahan</option>
+            <option value="ditangguhkan">Ditangguhkan</option>
+            <option value="tidak disetujui">Tidak disetujui</option>
+          </select>
+          <input name="tahun" type="number" min="2000" max="2100" placeholder="Tahun">
+          <button type="reset" class="btn ghost">Reset</button>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Nomor</th><th>Pegawai</th><th>Jenis cuti</th><th>Tanggal</th><th>Lama</th><th>Status</th><th class="right">Aksi</th></tr></thead>
+            <tbody id="cuti-body"></tbody>
+          </table>
+          <p id="cuti-empty" class="empty hidden">Belum ada pengajuan cuti.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Form tambah/ubah -->
+  <dialog id="letter-dialog">
+    <form id="letter-form" method="dialog" class="dialog-body">
+      <h2 id="dialog-title">Tambah Surat</h2>
+      <div class="grid">
+        <label>Jenis surat
+          <select name="jenis" required>
+            <option value="masuk">Surat Masuk</option>
+            <option value="keluar">Surat Keluar</option>
+          </select>
+        </label>
+        <label id="kategori-wrap" class="hidden">Jenis dokumen kerjasama
+          <select name="kategori">
+            <option value="">— Pilih —</option>
+            <option value="mou">MOU (Nota Kesepahaman)</option>
+            <option value="pks">PKS (Perjanjian Kerja Sama)</option>
+          </select>
+        </label>
+        <label id="unit-wrap" class="hidden">Unit surat<input name="unit" maxlength="60" list="unit-list" placeholder="mis. ASP"></label>
+        <label id="ruang-wrap" class="hidden">Ruang surat
+          <select name="ruang">
+            <option value="umum">Ruang Umum</option>
+            <option value="kerjasama">Ruang Kerjasama</option>
+          </select>
+        </label>
+        <label id="sifat-wrap">Sifat
+          <select name="sifat">
+            <option value="biasa">Biasa</option>
+            <option value="penting">Penting</option>
+            <option value="segera">Segera</option>
+          </select>
+        </label>
+        <label>Tanggal surat<input name="tanggal" type="date" required></label>
+        <label>Klasifikasi / kode surat<input name="klasifikasi" maxlength="100" placeholder="mis. UND, 005"></label>
+        <label class="full">Nomor surat
+          <input name="nomor" maxlength="120" placeholder="mis. 005/UND/XII/2026">
+          <span id="nomor-ganda" class="warn-note hidden"></span>
+          <span id="auto-wrap" class="check hidden"><input type="checkbox" name="nomorOtomatis" value="1"> Buat nomor otomatis <span id="auto-preview" class="muted"></span></span>
+          <span id="konsep-wrap" class="check hidden"><input type="checkbox" name="konsep" value="1"> Ajukan sebagai <b>konsep</b> ke Pimpinan dulu (No. urut &amp; nomor surat terbit setelah disetujui)</span>
+        </label>
+        <label><span id="pihak-label">Pengirim</span><input name="pihak" required maxlength="200"></label>
+        <label id="diterima-wrap">Tanggal diterima<input name="tanggalDiterima" type="date"></label>
+        <label class="full">Perihal<input name="perihal" required maxlength="300"></label>
+        <label><span id="tenggat-label">Tenggat / batas tindak lanjut</span><input name="tenggat" type="date"></label>
+        <label id="status-wrap">Status
+          <select name="status">
+            <option value="baru">Baru</option>
+            <option value="diproses">Diproses</option>
+            <option value="selesai">Selesai</option>
+          </select>
+        </label>
+        <label id="file-wrap" class="full">Berkas surat (bisa lebih dari satu) <small class="muted" id="max-size"></small>
+          <input name="berkas" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar,image/*">
+          <span class="drop-hint">atau seret &amp; lepas berkas ke sini</span>
+          <span id="file-names" class="file-names"></span>
+        </label>
+        <label class="full">Keterangan<textarea name="keterangan" rows="2" maxlength="1000"></textarea></label>
+      </div>
+      <p id="form-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" id="save-btn" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Detail -->
+  <dialog id="detail-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head">
+        <h2 id="detail-title"></h2>
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+      </div>
+      <div class="detail">
+        <div class="detail-side">
+          <div id="detail-alur"></div>
+          <dl id="detail-meta"></dl>
+
+          <h3>Lampiran</h3>
+          <ul id="file-list" class="file-list"></ul>
+          <p class="drop-hint small-note" data-perm="tulis">Seret &amp; lepas berkas ke jendela ini untuk menambah lampiran.</p>
+          <div class="row-actions" data-perm="tulis">
+            <label class="btn ghost small">+ Lampiran<input id="add-file" type="file" multiple hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar,image/*"></label>
+            <label class="btn ghost small">📷 Foto<input id="add-photo" type="file" accept="image/*" capture="environment" hidden></label>
+            <input id="ganti-file" type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.rar,image/*">
+          </div>
+
+          <h3>Disposisi</h3>
+          <div id="dispo-list" class="dispo-list"></div>
+          <form id="dispo-form" class="dispo-form" data-perm="disposisi">
+            <select name="tujuan" id="dispo-tujuan" required></select>
+            <input name="kepada" id="dispo-kepada" class="hidden" placeholder="Diteruskan kepada (mis. Kasubag Umum)" maxlength="150">
+            <textarea name="instruksi" rows="2" placeholder="Instruksi (mis. Hadiri dan laporkan)" required maxlength="1000"></textarea>
+            <div class="chips" id="dispo-chips">
+              <button type="button" class="chip">Untuk diketahui</button>
+              <button type="button" class="chip">Mohon ditindaklanjuti</button>
+              <button type="button" class="chip">Hadiri &amp; laporkan</button>
+              <button type="button" class="chip">Siapkan jawaban</button>
+              <button type="button" class="chip">Arsipkan</button>
+            </div>
+            <div class="row">
+              <label class="inline">Batas <input name="batas" type="date"></label>
+              <button class="btn primary small" type="submit">Tambah disposisi</button>
+            </div>
+          </form>
+
+          <div id="eksp-wrap" class="hidden">
+            <h3>Pengiriman (buku ekspedisi)</h3>
+            <div id="eksp-list" class="dispo-list"></div>
+            <form id="eksp-form" class="dispo-form hidden">
+              <div class="row">
+                <label class="inline">Tgl kirim <input name="tanggal" type="date" required></label>
+                <select name="cara"><option value="langsung">Diantar langsung</option><option value="kurir">Kurir</option><option value="pos">Pos</option><option value="ekspedisi">Jasa ekspedisi</option><option value="email">Email</option><option value="lainnya">Lainnya</option></select>
+              </div>
+              <input name="penerima" placeholder="Dikirim kepada (kosong = tujuan surat)" maxlength="200">
+              <input name="resi" placeholder="No. resi / keterangan (opsional)" maxlength="100">
+              <div class="row">
+                <input name="diterimaOleh" placeholder="Diterima oleh (opsional)" maxlength="150">
+                <button class="btn primary small" type="submit">Catat pengiriman</button>
+              </div>
+            </form>
+          </div>
+
+          <h3>Riwayat</h3>
+          <ul id="history-list" class="history"></ul>
+        </div>
+        <div id="detail-preview" class="preview"></div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="detail-delete" class="btn danger" data-perm="tulis">Hapus</button>
+        <button type="button" id="detail-batal" class="btn ghost hidden">⛔ Batalkan surat</button>
+        <button type="button" id="detail-pulihkan" class="btn ghost hidden">↩ Cabut pembatalan</button>
+        <button type="button" id="detail-print" class="btn ghost">🖨 Cetak disposisi</button>
+        <button type="button" id="detail-edit" class="btn ghost" data-perm="tulis">Ubah</button>
+        <a id="detail-download" class="btn primary" href="#">Unduh berkas</a>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Pengguna -->
+  <dialog id="users-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>Pengguna</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <p class="muted small-note"><b>Super Admin</b>: semua surat, log, cadangan. <b>Admin</b>: semua surat umum, pengguna, pengaturan, hapus surat. <b>Admin Umum / Staf</b>: melihat surat umum, mencatat, dan hanya mengubah surat yang ia catat. <b>Admin Prodi</b>: hanya surat unitnya (isi kolom Unit, mis. ASP/TI), surat yang ia catat, dan yang didisposisikan kepadanya. <b>Admin Kerjasama</b>: hanya ruang Kerjasama. <b>Pimpinan</b>: melihat, mengubah status, disposisi, memutuskan cuti. <b>Pegawai</b>: hanya cuti. Surat <b>Rahasia</b> hanya untuk Pimpinan, Admin, pencatat, dan penerima disposisi. Kolom <b>Bagian</b>: <b>Kepegawaian</b> mengelola semua cuti; petugas <b>Kepegawaian, Kemahasiswaan, Akademik</b> tidak melihat surat-surat yang dicatat Admin Prodi (kecuali didisposisikan kepadanya).</p>
+      <table>
+        <thead><tr><th>Username</th><th>Nama</th><th>Peran</th><th>Unit</th><th>Bagian</th><th>ID Telegram</th><th>Password baru</th><th class="right">Aksi</th></tr></thead>
+        <tbody id="users-body"></tbody>
+      </table>
+      <h3>Tambah pengguna</h3>
+      <form id="user-form" class="user-form">
+        <input name="username" placeholder="username" required>
+        <input name="nama" placeholder="Nama lengkap">
+        <select name="role"></select>
+        <input name="unit" placeholder="Unit (mis. ASP)" maxlength="60" list="unit-list">
+        <select name="bagian" title="Bagian petugas"><option value="">- Bagian -</option><option value="kepegawaian">Kepegawaian</option><option value="kemahasiswaan">Kemahasiswaan</option><option value="akademik">Akademik</option></select>
+        <input name="password" type="password" placeholder="password sementara (min. 6)" minlength="6" required autocomplete="new-password">
+        <button class="btn primary" type="submit">Tambah</button>
+      </form>
+      <p class="muted small-note">🔑 Password yang Anda isi (tambah pengguna atau reset password) bersifat <b>sementara</b>: pengguna wajib menggantinya saat login berikutnya.</p>
+      <datalist id="unit-list"></datalist>
+      <p class="muted small-note">Surat yang dicatat sebelum kolom Unit diisi belum punya unit. <button type="button" id="fill-units" class="btn ghost small">Isi unit surat lama dari unit pencatatnya</button></p>
+      <p class="muted small-note">Tiap Admin Prodi punya buku agenda sendiri (No. urut mulai dari 1, kode mis. <code>SM-ASP/0001/2026</code>). Surat prodi yang dicatat sebelum aturan ini masih memakai nomor buku umum. <button type="button" id="pisah-buku" class="btn ghost small">Pindahkan surat prodi lama ke buku prodinya</button></p>
+      <p id="users-error" class="error"></p>
+    </div>
+  </dialog>
+
+  <!-- Log aktivitas -->
+  <dialog id="activity-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>🛡 Log Aktivitas</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <form id="activity-form" class="filters" style="grid-template-columns: 220px 1fr auto">
+        <select name="user"></select>
+        <input name="q" type="search" placeholder="Cari aktivitas (mis. dihapus, login, SM/0001)">
+        <a id="activity-export" class="btn ghost" href="#">Ekspor CSV</a>
+      </form>
+      <div class="table-wrap activity-wrap">
+        <table>
+          <thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Detail</th></tr></thead>
+          <tbody id="activity-body"></tbody>
+        </table>
+      </div>
+      <p class="muted small-note">Menampilkan 500 aktivitas terakhir (tersimpan hingga 2.000 di Telegram). Hanya Super Admin yang bisa melihat log ini.</p>
+    </div>
+  </dialog>
+
+  <!-- Cadangan & ekspor -->
+  <dialog id="backup-dialog">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>💾 Cadangan &amp; Ekspor Arsip</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <section class="bk-card">
+        <h3>📦 Ekspor arsip lengkap (ZIP)</h3>
+        <p class="muted small-note">Mengunduh semua berkas surat (dan lampiran cuti) beserta daftar surat (Excel/CSV) dan seluruh data aplikasi dalam satu berkas ZIP. Simpan di PC atau hard disk, misalnya sebulan sekali. Proses bisa beberapa menit bila arsip besar.</p>
+        <div class="bk-row">
+          <label class="inline">Tahun <select id="zip-tahun"><option value="">Semua tahun</option></select></label>
+          <a id="zip-link" class="btn primary" href="/api/arsip.zip">⬇ Unduh arsip ZIP</a>
+        </div>
+      </section>
+      <section class="bk-card" data-perm="awasi">
+        <h3>☁ Cadangan otomatis ke Google Drive</h3>
+        <p class="muted small-note">Setiap surat baru langsung disalin ke Google Drive kampus. Tiap hari aplikasi juga mencadangkan berkas yang belum tersalin dan data aplikasinya. Bila Telegram bermasalah, arsip tetap aman di Drive (folder <b>Arsip Sistem Persuratan</b>).</p>
+        <div id="bk-status" class="bk-status"></div>
+        <ol class="bk-steps">
+          <li>Centang <b>Aktifkan</b> lalu klik <b>Simpan</b> (token rahasia dibuat otomatis).</li>
+          <li>Klik <b>Salin kode skrip</b>, buka <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> dengan akun Google kampus, hapus isi editor, tempel kodenya, lalu simpan.</li>
+          <li>Klik <b>Deploy → New deployment → Web app</b>. Pilih <i>Execute as: Me</i> dan <i>Who has access: Anyone</i>, lalu Deploy dan izinkan aksesnya.</li>
+          <li>Salin <b>URL Web App</b> (berakhiran <code>/exec</code>) ke kolom di bawah, klik <b>Simpan</b>, lalu <b>Tes koneksi</b>.</li>
+        </ol>
+        <form id="drive-form" class="grid">
+          <label class="check full"><input type="checkbox" name="driveAktif"> Aktifkan cadangan otomatis ke Google Drive</label>
+          <label class="full">URL Web App Google Apps Script<input name="driveUrl" maxlength="300" placeholder="https://script.google.com/macros/s/.../exec"></label>
+          <div class="full bk-row">
+            <button type="submit" class="btn primary">Simpan</button>
+            <button type="button" id="bk-copy" class="btn ghost">📋 Salin kode skrip</button>
+            <button type="button" id="bk-test" class="btn ghost">🔌 Tes koneksi</button>
+            <button type="button" id="bk-run" class="btn ghost">☁ Cadangkan sekarang</button>
+            <button type="button" id="bk-token" class="btn ghost small" title="Token lama tidak berlaku lagi; kode skrip harus ditempel ulang">Buat token baru</button>
+          </div>
+        </form>
+        <p id="backup-error" class="error"></p>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- Pengaturan -->
+  <dialog id="settings-dialog">
+    <form id="settings-form" class="dialog-body">
+      <h2>Pengaturan</h2>
+      <div class="grid">
+        <label class="full">Nama instansi (untuk login, menu & kop surat; tekan Enter untuk baris baru)<textarea name="namaInstansi" maxlength="200" rows="2" placeholder="mis. PSDKU Politeknik Negeri Pontianak&#10;di Kabupaten ..."></textarea></label>
+        <div class="full logo-set">
+          <img id="logo-preview" src="/api/logo" alt="Logo">
+          <div>
+            <div><b>Logo instansi</b></div>
+            <p class="muted small-note">Tampil di halaman login, menu, kop laporan & disposisi. PNG/JPG, otomatis diperkecil.</p>
+            <label class="btn ghost small file-btn">Ganti logo…<input id="logo-file" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+            <button id="logo-reset" type="button" class="btn ghost small">Pakai logo bawaan</button>
+          </div>
+        </div>
+        <label>Kode instansi<input name="kodeInstansi" maxlength="40" placeholder="mis. DISDIK"></label>
+        <label>Format nomor surat keluar<input name="formatNomor" maxlength="120" required></label>
+        <p class="full muted small-note">Kode format: <code>{no}</code> nomor urut per tahun, <code>{kode}</code> klasifikasi surat, <code>{instansi}</code> kode instansi, <code>{bulan}</code> bulan romawi, <code>{bulan_angka}</code>, <code>{tahun}</code>. Contoh hasil: <b id="format-preview"></b></p>
+        <label class="check full"><input type="checkbox" name="pengingatAktif"> Kirim pengingat tenggat harian ke channel Telegram</label>
+        <label>Jam pengingat (0–23)<input name="pengingatJam" type="number" min="0" max="23"></label>
+        <h3 class="full sub-h">Lembar disposisi (penanda tangan)</h3>
+        <label>Jabatan pimpinan<input name="disposisiJabatan" maxlength="100" placeholder="mis. Koordinator PSDKU"></label>
+        <label>Kota (tempat tanda tangan)<input name="disposisiKota" maxlength="100"></label>
+        <label>Nama pimpinan<input name="disposisiNama" maxlength="150"></label>
+        <label>NIP pimpinan<input name="disposisiNip" maxlength="40"></label>
+        <h3 class="full sub-h">Formulir cuti</h3>
+        <label>Kota (tempat surat)<input name="cutiKota" maxlength="100" placeholder="mis. Sukamara"></label>
+        <label>Jatah cuti tahunan (hari)<input name="jatahCutiTahunan" type="number" min="0" max="365"></label>
+        <label>Kepada Yth.<textarea name="cutiKepada" rows="2" maxlength="200" placeholder="mis. Wakil Direktur Bidang Keuangan dan Umum&#10;Politeknik Negeri Pontianak"></textarea></label>
+        <label>di (kota tujuan)<input name="cutiDi" maxlength="100"></label>
+        <label>Nama atasan langsung<input name="atasanNama" maxlength="150"></label>
+        <label>NIP atasan langsung<input name="atasanNip" maxlength="40"></label>
+        <label>Jabatan pejabat berwenang<input name="pejabatJabatan" maxlength="100" placeholder="mis. Wakil Direktur Bidang Keuangan dan Umum"></label>
+        <label>Nama pejabat berwenang<input name="pejabatNama" maxlength="150"></label>
+        <label>NIP pejabat berwenang<input name="pejabatNip" maxlength="40"></label>
+        <label>Akun pejabat yang memutuskan cuti<select name="pejabatUser" id="pejabat-user"><option value="">— Semua Pimpinan —</option></select></label>
+        <label class="full">Hari libur nasional &amp; cuti bersama (tidak dihitung sebagai hari cuti; satu per baris)
+          <textarea name="hariLibur" rows="5" maxlength="6000" placeholder="2026-12-25 Hari Raya Natal&#10;2026-12-24 Cuti bersama Natal&#10;2027-03-19 s/d 2027-03-24 Idul Fitri &amp; cuti bersama"></textarea></label>
+        <p class="full muted small-note">Format: <code>TTTT-BB-HH keterangan</code>, atau rentang <code>TTTT-BB-HH s/d TTTT-BB-HH keterangan</code>. Isi sesuai SKB libur nasional tiap tahun.</p>
+      </div>
+      <p class="muted small-note">📱 Bot pencarian: buka bot Anda di Telegram lalu kirim <code>/cari kata</code>, <code>/terbaru</code>, <code>/surat SM/0001/2026</code>, atau <code>/tenggat</code>. Hanya anggota channel penyimpanan yang bisa memakai bot.</p>
+      <p id="settings-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Tempat sampah -->
+  <dialog id="sampah-dialog" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2>🗑 Tempat Sampah</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <p class="muted small-note">Surat yang dihapus disimpan di sini selama <b>30 hari</b> (berkasnya tetap ada di Telegram) dan bisa dipulihkan. Setelah 30 hari surat dihapus permanen secara otomatis.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>No</th><th>Nomor &amp; Tanggal</th><th>Perihal</th><th>Dihapus</th><th></th></tr></thead>
+        <tbody id="sampah-body"></tbody>
+      </table><p id="sampah-empty" class="empty hidden">Tempat sampah kosong.</p></div>
+    </div>
+  </dialog>
+
+  <!-- Tentang -->
+  <dialog id="about-dialog" class="pretty">
+    <div class="pretty-head">
+      <span class="orb a1"></span><span class="orb a2"></span>
+      <img src="/api/logo" alt="" class="about-logo">
+      <h2>Sistem Persuratan</h2>
+      <span id="about-versi" class="pill"></span>
+    </div>
+    <div class="pretty-body">
+      <p class="about-desc">Arsip surat masuk &amp; keluar, disposisi, surat kerjasama (MOU/PKS), dan formulir cuti pegawai, tersimpan aman di Telegram.</p>
+      <div class="about-cards">
+        <div><span>👨‍💻</span><small>Pengembang</small><b>Reksa Prastama Putra</b></div>
+        <div><span>©</span><small>Hak cipta</small><b>2026 Reksa Prastama Putra</b></div>
+      </div>
+      <p class="about-lisensi">Lisensi penggunaan untuk instansi pengguna, khusus administrasi persuratan internal. Seluruh hak dilindungi.</p>
+      <details class="about-lic"><summary>Baca ketentuan lisensi</summary>
+        <p>Perangkat lunak ini, termasuk kode sumber, tampilan, dan dokumentasinya, adalah karya cipta Reksa Prastama Putra dan dilindungi oleh Undang-Undang Nomor 28 Tahun 2014 tentang Hak Cipta.</p>
+        <p>Izin penggunaan diberikan kepada instansi yang menerima aplikasi ini dari pemegang hak cipta, hanya untuk keperluan administrasi persuratan internal instansi tersebut.</p>
+        <p>Tanpa izin tertulis dari pemegang hak cipta, dilarang: (1) menyalin, memperbanyak, atau mendistribusikan perangkat lunak ini; (2) mengubah atau membuat karya turunan; (3) menjual, menyewakan, atau mengalihkan hak penggunaan kepada pihak lain; (4) menghapus atau mengubah pemberitahuan hak cipta ini.</p>
+        <p>Perangkat lunak ini disediakan "sebagaimana adanya", tanpa jaminan apa pun. Pemegang hak cipta tidak bertanggung jawab atas kerugian yang timbul dari penggunaannya.</p>
+      </details>
+      <div class="pretty-actions"><button type="button" class="btn primary" data-close>Tutup</button></div>
+    </div>
+  </dialog>
+
+  <!-- Konfirmasi keluar -->
+  <dialog id="logout-dialog" class="pretty small">
+    <div class="pretty-body center">
+      <div class="big-ico out">⎋</div>
+      <h2>Keluar dari akun?</h2>
+      <p class="muted">Anda akan kembali ke halaman login. Data tetap tersimpan aman di Telegram.</p>
+      <p id="logout-who" class="who-chip"></p>
+      <div class="pretty-actions split"><button type="button" class="btn ghost" data-close>Batal</button><button type="button" id="logout-yes" class="btn danger-solid">Ya, keluar</button></div>
+    </div>
+  </dialog>
+
+  <!-- Pembaruan siap dipasang -->
+  <dialog id="update-dialog" class="pretty small">
+    <div class="pretty-head compact">
+      <span class="orb a1"></span><span class="orb a2"></span>
+      <div class="big-ico up">🚀</div>
+      <h2>Pembaruan siap dipasang</h2>
+      <span id="update-versi" class="pill"></span>
+    </div>
+    <div class="pretty-body center">
+      <p>Versi baru sudah selesai diunduh. Muat ulang aplikasi sekarang untuk memasangnya. Prosesnya hanya beberapa detik dan aplikasi akan terbuka kembali.</p>
+      <p class="muted small-note">Data tetap aman di Telegram. Bila memilih <b>Nanti</b>, pembaruan dipasang otomatis saat aplikasi ditutup.</p>
+      <div class="pretty-actions split"><button type="button" class="btn ghost" data-close>Nanti</button><button type="button" id="update-yes" class="btn primary">↻ Muat ulang &amp; pasang</button></div>
+    </div>
+  </dialog>
+
+  <!-- Bantuan -->
+  <dialog id="help-dialog" class="wide">
+    <div class="dialog-body help">
+      <div class="detail-head"><h2>❓ Bantuan</h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <p class="muted">Panduan singkat memakai Sistem Persuratan. Klik judul untuk membuka.</p>
+      <details open><summary>📥 Mencatat surat masuk / keluar</summary>
+        <ol><li>Klik <b>+ Tambah Surat</b>.</li><li>Pilih jenis surat, isi nomor, tanggal, pengirim/tujuan, dan perihal.</li>
+        <li>Unggah berkas surat (PDF/foto). Bisa juga <b>seret &amp; lepas</b> berkas ke kotak berkas.</li>
+        <li>Klik <b>Simpan</b>. No. urut terisi otomatis. Bila nomor surat sudah pernah dicatat, muncul peringatan kuning.</li></ol>
+        <p>Surat keluar bisa memakai <b>nomor otomatis</b>, atau diajukan sebagai <b>konsep</b> ke Pimpinan dulu.</p></details>
+      <details><summary>➡ Disposisi</summary>
+        <ol><li>Buka surat dengan mengklik barisnya.</li><li>Di bagian Disposisi, pilih tujuan (akun atau unit), tulis instruksi atau klik tombol instruksi cepat, lalu isi batas waktu bila perlu.</li>
+        <li>Klik <b>Tambah disposisi</b>. Penerima mendapat notifikasi (lonceng 🔔 dan Telegram bila sudah terhubung).</li></ol>
+        <p>Di bawah tiap disposisi terlihat apakah penerima <b>sudah membacanya</b>. Salah tujuan? Klik ✕ pada disposisi itu.</p></details>
+      <details><summary>📎 Lampiran &amp; ganti berkas</summary>
+        <p>Di jendela detail surat: <b>+ Lampiran</b> untuk menambah berkas, <b>📷 Foto</b> untuk memotret dari HP, dan <b>🔄 Ganti</b> untuk mengunggah ulang berkas yang salah. Berkas juga bisa diseret langsung ke jendela detail.</p></details>
+      <details><summary>🔎 Mencari, menyaring, dan laporan</summary>
+        <p>Ketik di kotak pencarian (nomor, perihal, pengirim, nama, disposisi). Gunakan filter sifat, nama, status, dan rentang tanggal. Klik judul kolom <b>No</b>, <b>Tanggal</b>, atau <b>Perihal</b> untuk mengurutkan, dan pilih 10/25/50 baris per halaman di bawah tabel.</p>
+        <p>Menu <b>🖨 Laporan / Buku Agenda</b> membuka laporan siap cetak atau simpan PDF. <b>Ekspor CSV</b> untuk dibuka di Excel. Menu <b>📊 Statistik Surat</b> menampilkan grafik per bulan.</p></details>
+      <details><summary>🤝 Surat kerjasama (MOU/PKS)</summary>
+        <p>Admin Kerjasama mencatat MOU/PKS dengan <b>masa berlaku</b>. Filter "Segera habis" menampilkan dokumen yang habis dalam 30 hari. Pengingat dikirim ke Telegram pribadi 30 dan 7 hari sebelum habis.</p></details>
+      <details><summary>📝 Surat cuti</summary>
+        <ol><li>Buka menu <b>📝 Surat Cuti</b>, klik <b>Ajukan Cuti</b>, isi formulir, lalu kirim.</li><li>Atasan memberi pertimbangan, lalu pejabat memutuskan. Keduanya mendapat notifikasi di lonceng 🔔.</li><li>Formulir bisa dicetak dari tombol 🖨 Cetak.</li></ol></details>
+      <details><summary>🗑 Menghapus &amp; membatalkan surat</summary>
+        <p>Surat yang tidak jadi dipakai sebaiknya <b>dibatalkan</b> (nomornya tetap tercatat). Surat yang <b>dihapus</b> masuk ke <b>Tempat Sampah</b> dan bisa dipulihkan selama 30 hari.</p></details>
+      <details><summary>🔔 Notifikasi</summary>
+        <p>Lonceng 🔔 di kanan atas menunjukkan disposisi yang belum dibaca, konsep yang perlu disetujui, dan cuti yang menunggu keputusan Anda. Untuk notifikasi di HP, buka menu <b>🔔 Notifikasi Telegram</b> dan hubungkan akun Telegram Anda.</p></details>
+      <details><summary>🔑 Akun &amp; password</summary>
+        <p>Akun dibuat oleh Admin dengan password sementara; saat pertama login Anda diminta membuat password baru. Ganti password kapan saja lewat menu <b>🔑 Ganti Password</b>. Aplikasi keluar otomatis setelah 30 menit tidak dipakai.</p>
+        <p><b>Lupa password?</b> Hubungi Admin atau Super Admin untuk direset.</p></details>
+    </div>
+  </dialog>
+
+  <!-- Ganti password -->
+  <dialog id="password-dialog">
+    <form id="password-form" class="dialog-body">
+      <h2 id="password-title">Ganti password</h2>
+      <p id="password-note" class="info-note hidden">Password Anda saat ini adalah <b>password sementara</b> dari admin. Demi keamanan, buat password baru sebelum melanjutkan.</p>
+      <div class="grid">
+        <label class="full"><span id="password-lama-label">Password lama</span><input name="lama" type="password" required autocomplete="current-password"></label>
+        <label class="full">Password baru<input name="baru" type="password" minlength="6" required autocomplete="new-password"></label>
+        <label class="full">Ulangi password baru<input name="ulang" type="password" minlength="6" required autocomplete="new-password"></label>
+      </div>
+      <p id="password-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" id="password-batal" data-close>Batal</button>
+        <button type="submit" class="btn primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Koneksi Telegram (Super Admin) -->
+  <dialog id="koneksi-dialog">
+    <form id="koneksi-form" class="dialog-body">
+      <h2>📡 Koneksi Telegram</h2>
+      <div id="koneksi-now" class="alur-box" style="background:#f0f7ff;border:1px solid #bfdbfe"></div>
+      <p class="muted small-note">Ganti bot dan/atau channel penyimpanan arsip. Token bot tidak pernah ditampilkan. Sebelum mengganti: buat channel privat baru, tambahkan bot sebagai <b>admin</b> (izin kirim, edit, hapus pesan), lalu salin ID channel (diawali <code>-100</code>, terlihat di alamat web.telegram.org atau lewat bot @userinfobot dengan meneruskan pesan dari channel).</p>
+      <div class="grid">
+        <label class="full">Token bot baru (kosongkan bila bot tetap sama)<input name="botToken" type="password" autocomplete="off" placeholder="123456:ABC…"></label>
+        <label class="full">ID channel baru<input name="chatId" required placeholder="-1001234567890" maxlength="30"></label>
+      </div>
+      <div id="koneksi-cek" class="hidden"></div>
+      <div id="koneksi-mode" class="hidden">
+        <label class="check"><input type="radio" name="mode" value="pindah" checked> <span><b>Pindahkan arsip ke channel baru</b>: semua berkas diunggah ulang ke channel baru (channel harus kosong). Channel lama tidak dihapus dan tetap jadi cadangan.</span></label>
+        <label class="check"><input type="radio" name="mode" value="pakai"> <span><b>Pakai arsip yang sudah ada di channel itu</b>: untuk komputer kedua setelah arsip dipindah, atau kembali ke channel lama.</span></label>
+      </div>
+      <div id="koneksi-progres" class="hidden"><div class="progress"><i id="koneksi-bar"></i></div><p id="koneksi-teks" class="muted small-note"></p></div>
+      <p id="koneksi-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="button" id="koneksi-cek-btn" class="btn ghost">Cek koneksi</button>
+        <button type="submit" id="koneksi-apply" class="btn primary" disabled>Terapkan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Pembatalan surat -->
+  <dialog id="batal-dialog">
+    <form id="batal-form" class="dialog-body">
+      <h2>⛔ Batalkan surat</h2>
+      <p id="batal-info"></p>
+      <p class="muted small-note">Surat tidak dihapus: nomor dan datanya tetap tercatat di buku agenda dengan tanda <b>BATAL</b>, dan nomornya tidak dipakai ulang.</p>
+      <div class="grid"><label class="full">Alasan pembatalan<textarea name="alasan" rows="3" maxlength="300" required placeholder="mis. Salah tujuan, surat diganti nomor 12"></textarea></label></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="submit" class="btn danger">Batalkan surat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Notifikasi Telegram pribadi -->
+  <dialog id="tg-dialog">
+    <div class="dialog-body">
+      <h2>🔔 Notifikasi Telegram</h2>
+      <p class="muted small-note">Terima pesan pribadi dari bot saat ada disposisi untuk Anda, konsep surat yang perlu disetujui, atau keputusan atas konsep Anda.</p>
+      <div id="tg-status"></div>
+      <div id="tg-kode" class="hidden tg-kode"></div>
+      <details id="tg-manual" class="tg-manual">
+        <summary>Ganti ID Telegram secara manual</summary>
+        <p class="muted small-note">Isi ID angka akun Telegram Anda (cek lewat bot <b>@userinfobot</b>). Setelah itu buka bot persuratan dan tekan <b>Start</b> sekali agar bot boleh mengirim pesan. Kosongkan lalu simpan untuk memutus.</p>
+        <div class="row"><input id="tg-id" inputmode="numeric" maxlength="15" placeholder="mis. 123456789"><button type="button" id="tg-id-save" class="btn ghost small">Simpan ID</button></div>
+      </details>
+      <p id="tg-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Tutup</button>
+        <button type="button" id="tg-unlink" class="btn danger hidden">Putuskan</button>
+        <button type="button" id="tg-test" class="btn ghost hidden">Kirim tes</button>
+        <button type="button" id="tg-link" class="btn primary">Hubungkan</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Laporan -->
+  <dialog id="report-dialog">
+    <form id="report-form" class="dialog-body">
+      <h2>Cetak laporan</h2>
+      <div class="grid">
+        <label class="full">Laporan<select name="laporan" id="report-type"><option value="agenda">Buku agenda surat</option><option value="ekspedisi">Buku ekspedisi (pengiriman surat keluar)</option></select></label>
+        <label id="report-jenis-wrap">Jenis<select name="jenis"><option value="">Masuk &amp; keluar</option><option value="masuk">Surat masuk</option><option value="keluar">Surat keluar</option></select></label>
+        <label id="report-status-wrap">Status<select name="status"><option value="">Semua</option><option value="belum">Belum selesai</option><option value="baru">Baru</option><option value="diproses">Diproses</option><option value="selesai">Selesai</option></select></label>
+        <label>Dari tanggal<input name="dari" type="date"></label>
+        <label>Sampai tanggal<input name="sampai" type="date"></label>
+        <label id="report-kategori-wrap" class="hidden">Jenis kerjasama<select name="kategori"><option value="">MOU &amp; PKS</option><option value="mou">MOU</option><option value="pks">PKS</option></select></label>
+        <label id="report-berlaku-wrap" class="hidden">Masa berlaku<select name="berlaku"><option value="">Semua</option><option value="aktif">Aktif</option><option value="segera">Segera habis (≤ 30 hari)</option><option value="habis">Sudah habis</option></select></label>
+        <label id="report-ruang-wrap" class="hidden">Ruang<select name="ruang"><option value="">Semua ruang</option><option value="umum">Ruang Umum</option><option value="kerjasama">Ruang Kerjasama</option></select></label>
+      </div>
+      <div class="quick-range">
+        <button type="button" class="btn ghost small" data-range="bulan">Bulan ini</button>
+        <button type="button" class="btn ghost small" data-range="bulan-lalu">Bulan lalu</button>
+        <button type="button" class="btn ghost small" data-range="tahun">Tahun ini</button>
+      </div>
+      <p class="muted small-note">Laporan terbuka di jendela baru. Klik <b>Cetak / Simpan PDF</b>, lalu pilih printer atau "Save as PDF".</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" class="btn primary">Buka laporan</button>
+      </div>
+    </form>
+  </dialog>
+
+
+  <!-- Pengajuan cuti -->
+  <dialog id="cuti-dialog" class="wide">
+    <form id="cuti-form" class="dialog-body">
+      <h2 id="cuti-dialog-title">Ajukan Cuti</h2>
+      <h3 class="sub-h">I. Data pegawai</h3>
+      <div class="grid g3">
+        <label>Nama<input name="nama" required maxlength="150"></label>
+        <label><span class="mk"><select name="jenisId" aria-label="Jenis nomor pegawai" class="id-sel"><option value="NIP">NIP</option><option value="NUP">NUP</option></select></span><input name="nip" required maxlength="40" placeholder="Nomor NIP / NUP"></label>
+        <label>Jabatan<input name="jabatan" maxlength="150"></label>
+        <label>Masa kerja<span class="mk"><input name="mkTahun" type="number" min="0" max="60" placeholder="0"> Tahun <input name="mkBulan" type="number" min="0" max="11" placeholder="0"> Bulan</span><input type="hidden" name="masaKerja"></label>
+        <label class="span2">Unit kerja<input name="unitKerja" maxlength="150"></label>
+        <label class="span3">Atasan langsung (yang memberi pertimbangan)<select name="atasanUser" id="cuti-atasan"><option value="">— Semua Pimpinan —</option></select></label>
+      </div>
+      <h3 class="sub-h">II. Jenis cuti</h3>
+      <div class="jenis-grid" id="jenis-grid"></div>
+      <h3 class="sub-h">III–IV. Alasan &amp; lamanya cuti</h3>
+      <div class="grid g3">
+        <label class="span3">Alasan cuti<input name="alasan" required maxlength="500"></label>
+        <label>Mulai tanggal<input name="mulai" type="date" required></label>
+        <label>Sampai tanggal<input name="selesai" type="date" required></label>
+        <label>Lama
+          <span class="row2"><input name="lama" type="number" min="1" required><select name="satuan"><option value="hari">Hari</option><option value="bulan">Bulan</option><option value="tahun">Tahun</option></select></span>
+          <small class="muted" id="lama-hint"></small>
+        </label>
+      </div>
+      <h3 class="sub-h">VI. Alamat selama cuti</h3>
+      <div class="grid g3">
+        <label class="span2">Alamat lengkap<input name="alamat" maxlength="300"></label>
+        <label>Telepon<input name="telepon" maxlength="40"></label>
+        <label>Tanggal surat<input name="tanggalSurat" type="date"></label>
+        <label class="span2" id="cuti-file-wrap">Lampiran pendukung (opsional, mis. surat dokter)<input name="berkas" type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,image/*"></label>
+      </div>
+      <p id="cuti-error" class="error"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn ghost" data-close>Batal</button>
+        <button type="submit" id="cuti-save" class="btn primary">Ajukan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Detail cuti -->
+  <dialog id="cuti-detail" class="wide">
+    <div class="dialog-body">
+      <div class="detail-head"><h2 id="cd-title"></h2><button type="button" class="btn ghost" data-close>Tutup</button></div>
+      <div class="cuti-detail">
+        <div>
+          <dl id="cd-meta" class="cd-meta"></dl>
+          <h3 class="sub-h">V. Catatan cuti tahunan <small class="muted">(diisi petugas kepegawaian)</small></h3>
+          <table class="mini"><thead><tr><th>Tahun</th><th>Sisa</th><th>Keterangan</th></tr></thead><tbody id="cd-catatan"></tbody></table>
+          <div class="row-actions" id="cd-catatan-actions"><button type="button" class="btn ghost small" id="cd-catatan-save">Simpan catatan</button><button type="button" class="btn ghost small" id="cd-catatan-saran">Hitung otomatis</button></div>
+          <h3 class="sub-h">Riwayat</h3>
+          <ul id="cd-history" class="history"></ul>
+        </div>
+        <div>
+          <div class="decision" id="cd-atasan"></div>
+          <div class="decision" id="cd-pejabat"></div>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cd-delete" class="btn danger">Batalkan pengajuan</button>
+        <button type="button" id="cd-edit" class="btn ghost">Ubah</button>
+        <button type="button" id="cd-print" class="btn primary">🖨 Cetak formulir</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>
