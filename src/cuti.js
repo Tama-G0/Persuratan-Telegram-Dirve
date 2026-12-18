@@ -25,7 +25,7 @@ const CUTI_SETTINGS = {
   cutiDi: '',
   atasanNama: '',
   atasanNip: '',
-  pejabatJabatan: 'Direktur',
+  pejabatJabatan: '',
   pejabatNama: '',
   pejabatNip: '',
   hariLibur: '', // libur nasional & cuti bersama, satu per baris

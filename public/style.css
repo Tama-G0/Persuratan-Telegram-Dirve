@@ -462,3 +462,4 @@ th.sortable:hover { color: var(--primary); }
 .help details[open] summary { margin-bottom: 6px; }
 .help ol { margin: 6px 0; padding-left: 20px; }
 .help p { margin: 6px 0; }
+.mk { display: flex; align-items: center; gap: 6px; font-weight: 400; } .mk input { width: 70px; }

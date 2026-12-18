@@ -510,11 +510,11 @@
         <h3 class="full sub-h">Formulir cuti</h3>
         <label>Kota (tempat surat)<input name="cutiKota" maxlength="100" placeholder="mis. Sukamara"></label>
         <label>Jatah cuti tahunan (hari)<input name="jatahCutiTahunan" type="number" min="0" max="365"></label>
-        <label>Kepada Yth.<input name="cutiKepada" maxlength="200" placeholder="mis. Direktur Politeknik Negeri ..."></label>
+        <label>Kepada Yth.<textarea name="cutiKepada" rows="2" maxlength="200" placeholder="mis. Wakil Direktur Bidang Keuangan dan Umum&#10;Politeknik Negeri Pontianak"></textarea></label>
         <label>di (kota tujuan)<input name="cutiDi" maxlength="100"></label>
         <label>Nama atasan langsung<input name="atasanNama" maxlength="150"></label>
         <label>NIP atasan langsung<input name="atasanNip" maxlength="40"></label>
-        <label>Jabatan pejabat berwenang<input name="pejabatJabatan" maxlength="100" placeholder="Direktur"></label>
+        <label>Jabatan pejabat berwenang<input name="pejabatJabatan" maxlength="100" placeholder="mis. Wakil Direktur Bidang Keuangan dan Umum"></label>
         <label>Nama pejabat berwenang<input name="pejabatNama" maxlength="150"></label>
         <label>NIP pejabat berwenang<input name="pejabatNip" maxlength="40"></label>
         <label>Akun pejabat yang memutuskan cuti<select name="pejabatUser" id="pejabat-user"><option value="">— Semua Pimpinan —</option></select></label>
@@ -690,9 +690,9 @@
       <h3 class="sub-h">I. Data pegawai</h3>
       <div class="grid g3">
         <label>Nama<input name="nama" required maxlength="150"></label>
-        <label>NIP / NUP<input name="nip" required maxlength="40"></label>
+        <label>NIP<input name="nip" required maxlength="40"></label>
         <label>Jabatan<input name="jabatan" maxlength="150"></label>
-        <label>Masa kerja<input name="masaKerja" maxlength="60" placeholder="mis. 1 Tahun"></label>
+        <label>Masa kerja<span class="mk"><input name="mkTahun" type="number" min="0" max="60" placeholder="0"> Tahun <input name="mkBulan" type="number" min="0" max="11" placeholder="0"> Bulan</span><input type="hidden" name="masaKerja"></label>
         <label class="span2">Unit kerja<input name="unitKerja" maxlength="150"></label>
         <label class="span3">Atasan langsung (yang memberi pertimbangan)<select name="atasanUser" id="cuti-atasan"><option value="">— Semua Pimpinan —</option></select></label>
       </div>

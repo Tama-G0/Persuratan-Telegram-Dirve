@@ -110,6 +110,15 @@ const JENIS_URUT = [
 ];
 
 /** Formulir Permintaan dan Pemberian Cuti, mengikuti format formulir cuti pegawai (dengan bingkai luar). */
+/** Masa kerja ditampilkan "X Tahun Y Bulan" (format formulir terbaru). */
+function masaKerja(v) {
+  const s = String(v || '');
+  const t = /(\d+)\s*tahun/i.exec(s);
+  const b = /(\d+)\s*bulan/i.exec(s);
+  if (!t && !b) return s;
+  return `${t ? t[1] : 0} Tahun ${b ? b[1] : 0} Bulan`;
+}
+
 function renderCuti({ cuti: c, settings: s }) {
   const v = (on) => (on ? '&#10003;' : '');
   const cap = (x) => `${x[0].toUpperCase()}${x.slice(1)}`;
@@ -117,13 +126,17 @@ function renderCuti({ cuti: c, settings: s }) {
   const jenisRows = [0, 2, 4].map((i) => `<tr>
       <td>${esc(JENIS_URUT[i][1])}</td><td class="chk">${v(c.jenis === JENIS_URUT[i][0])}</td>
       <td>${esc(JENIS_URUT[i + 1][1])}</td><td class="chk">${v(c.jenis === JENIS_URUT[i + 1][0])}</td></tr>`).join('');
-  const cat = [...(c.catatan || [])];
-  while (cat.length < 3) cat.push({ tahun: '', sisa: '', keterangan: '' });
+  // Catatan cuti tahunan: baris N-2, N-1, N (N = tahun cuti berjalan).
+  const N = Number(String(c.mulai || c.tanggalSurat || new Date().toISOString()).slice(0, 4));
+  const cat = ['N-2', 'N-1', 'N'].map((label, i) => {
+    const r = (c.catatan || []).find((x) => Number(x.tahun) === N - 2 + i) || (c.catatan || [])[i] || {};
+    return { label, sisa: r.sisa ?? '', keterangan: r.keterangan ?? '' };
+  });
   const lain = [['besar', '2. CUTI BESAR'], ['sakit', '3. CUTI SAKIT'], ['melahirkan', '4. CUTI MELAHIRKAN'], ['penting', '5. CUTI KARENA ALASAN PENTING'], ['luar', '6. CUTI DI LUAR TANGGUNGAN NEGARA']];
   const catRows = [
-    `<tr><td colspan="2">1. CUTI TAHUNAN</td><td class="chk">${v(c.jenis === 'tahunan')}</td><td>${lain[0][1]}</td><td class="chk">${v(c.jenis === lain[0][0])}</td></tr>`,
+    `<tr><td colspan="3">1. CUTI TAHUNAN</td><td>${lain[0][1]}</td><td class="chk">${v(c.jenis === lain[0][0])}</td></tr>`,
     `<tr><td class="c">Tahun</td><td class="c">Sisa</td><td class="c">Keterangan</td><td>${lain[1][1]}</td><td class="chk">${v(c.jenis === lain[1][0])}</td></tr>`,
-    ...cat.slice(0, 3).map((r, i) => `<tr><td class="c">${esc(r.tahun)}</td><td class="c">${esc(r.sisa)}</td><td class="c">${esc(r.keterangan)}</td><td>${lain[i + 2][1]}</td><td class="chk">${v(c.jenis === lain[i + 2][0])}</td></tr>`),
+    ...cat.map((r, i) => `<tr><td>${esc(r.label)}</td><td class="c">${esc(r.sisa)}</td><td class="c">${esc(r.keterangan)}</td><td>${lain[i + 2][1]}</td><td class="chk">${v(c.jenis === lain[i + 2][0])}</td></tr>`),
   ].join('');
   const alasanOf = (d, k) => (d && d.keputusan === k && d.alasan ? `<div class="al">${esc(d.alasan)}</div>` : '');
   const keputusan = (d, judul, ttdTitle, nama, nip) => {
@@ -146,7 +159,7 @@ function renderCuti({ cuti: c, settings: s }) {
     <div>${esc(s.cutiKota || '')}${s.cutiKota ? ', ' : ''}${esc(tgl(c.tanggalSurat || c.mulai))}</div>
     <div class="gap"></div>
     <div>Kepada</div>
-    <div>Yth. ${esc(s.cutiKepada || '..............................')}</div>
+    <div>Yth. ${(s.cutiKepada || '..............................').split(/\r?\n/).map(esc).join('<br>')}</div>
     <div class="ind1">di.</div>
     <div class="ind2"><u>${esc(s.cutiDi || '..........')}</u></div>
   </div>
@@ -155,8 +168,8 @@ function renderCuti({ cuti: c, settings: s }) {
   <table class="f">
     <colgroup><col style="width:16%"><col style="width:39%"><col style="width:15%"><col style="width:30%"></colgroup>
     <tr><td colspan="4" class="sec">I.&nbsp;&nbsp; DATA PEGAWAI</td></tr>
-    <tr><td>Nama</td><td>${esc(c.nama)}</td><td>NIP/NUP</td><td class="c">${esc(c.nip)}</td></tr>
-    <tr><td>Jabatan</td><td>${esc(c.jabatan)}</td><td>Masa Kerja</td><td class="c">${esc(c.masaKerja)}</td></tr>
+    <tr><td>Nama</td><td>${esc(c.nama)}</td><td>NIP</td><td class="c">${esc(c.nip)}</td></tr>
+    <tr><td>Jabatan</td><td>${esc(c.jabatan)}</td><td>Masa Kerja</td><td class="c">${esc(masaKerja(c.masaKerja))}</td></tr>
     <tr><td>Unit Kerja</td><td colspan="3">${esc(c.unitKerja)}</td></tr>
   </table>
 
@@ -186,12 +199,12 @@ function renderCuti({ cuti: c, settings: s }) {
   <table class="f">
     <colgroup><col style="width:38%"><col style="width:20%"><col style="width:42%"></colgroup>
     <tr><td colspan="3" class="sec">VI.&nbsp;&nbsp; ALAMAT SELAMA MENJALANKAN CUTI</td></tr>
-    <tr><td class="c">Alamat Lengkap</td><td class="c">Telepon</td><td rowspan="2" class="ttd-cell top">Hormat Saya,<div class="space"></div><u>(${esc(c.nama)})</u><br>NIP/NUP ${esc(c.nip)}</td></tr>
+    <tr><td class="c">Alamat Lengkap</td><td class="c">Telpon</td><td rowspan="2" class="ttd-cell top">Hormat Saya,<div class="space"></div><u>(${esc(c.nama)})</u><br>NIP ${esc(c.nip)}</td></tr>
     <tr class="alamat"><td>${esc(c.alamat)}</td><td>${esc(c.telepon)}</td></tr>
   </table>
 
   ${keputusan(c.atasan, 'VII.&nbsp;&nbsp; PERTIMBANGAN ATASAN LANGSUNG **', '', at.nama || s.atasanNama, at.nip || s.atasanNip)}
-  ${keputusan(c.pejabat, 'VIII.&nbsp;&nbsp; KEPUTUSAN PEJABAT YANG BERWENANG MEMBERIKAN CUTI **', pj.jabatan || s.pejabatJabatan || 'Direktur', pj.nama || s.pejabatNama, pj.nip || s.pejabatNip)}
+  ${keputusan(c.pejabat, 'VIII.&nbsp;&nbsp; KEPUTUSAN PEJABAT YANG BERWENANG MEMBERIKAN CUTI **', '', pj.nama || s.pejabatNama, pj.nip || s.pejabatNip)}
 
   <div class="catatan">
     <b>Catatan :</b>
@@ -199,9 +212,11 @@ function renderCuti({ cuti: c, settings: s }) {
       <colgroup><col style="width:9%"><col></colgroup>
       <tr><td>*</td><td>Coret yang tidak perlu</td></tr>
       <tr><td>**</td><td>Pilih salah satu dengan memberi tanda centang (&#10003;)</td></tr>
-      <tr><td>***</td><td>diisi oleh pejabat yang menangani bidang kepegawaian sebelum Pegawai mengajukan Cuti</td></tr>
+      <tr><td>***</td><td>diisi oleh pejabat yang menangani bidang kepegawaian sebelum PNS mengajukan Cuti</td></tr>
       <tr><td>****</td><td>diberi tanda centang dan alasannya.</td></tr>
-      <tr><td>N</td><td>= Cuti tahun berjalan &nbsp;&nbsp; N-1 = Sisa cuti 1 tahun sebelumnya &nbsp;&nbsp; N-2 = Sisa cuti 2 tahun sebelumnya</td></tr>
+      <tr><td>N &nbsp;&nbsp;=</td><td>Cuti tahun berjalan</td></tr>
+      <tr><td>N-1 =</td><td>Sisa cuti 1 tahun sebelumnya</td></tr>
+      <tr><td>N-2 =</td><td>Sisa cuti 2 tahun sebelumnya</td></tr>
     </table>
   </div>
 </div>

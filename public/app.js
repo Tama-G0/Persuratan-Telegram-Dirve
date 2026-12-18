@@ -1516,9 +1516,19 @@
       if (src[k] !== undefined && src[k] !== null) cform[k].value = src[k];
     }
     if (c) { const r = cform.querySelector(`input[name=jenis][value="${c.jenis}"]`); if (r) r.checked = true; }
+    // Masa kerja: X Tahun Y Bulan.
+    const mk = String(cform.masaKerja.value || '');
+    cform.mkTahun.value = (/(\d+)\s*tahun/i.exec(mk) || [])[1] || '';
+    cform.mkBulan.value = (/(\d+)\s*bulan/i.exec(mk) || [])[1] || '';
     $('#cuti-dialog').showModal();
   }
   $('#cuti-add').addEventListener('click', () => openCutiForm());
+  const syncMasaKerja = () => {
+    const t = cform.mkTahun.value; const b = cform.mkBulan.value;
+    cform.masaKerja.value = t || b ? `${Number(t) || 0} Tahun ${Number(b) || 0} Bulan` : '';
+  };
+  cform.mkTahun.addEventListener('input', syncMasaKerja);
+  cform.mkBulan.addEventListener('input', syncMasaKerja);
   cform.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#cuti-save');
